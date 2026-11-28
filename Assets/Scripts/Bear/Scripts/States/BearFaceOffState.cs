@@ -22,8 +22,8 @@ using UnityEngine.AI;
 //                      warning; comes
 //                      on -> attack (25.11, D-75)
 //    runs              chase, mercy 95% chase, mercy 50%     attack
-//    walks away        threat, stays,   hunt (*)             hunt (*)
-//    (bluff)           lets him go
+//    walks away        stalks him       hunt (*)             hunt (*)
+//    (bluff)           (27.11)
 //    backs away        watches, lets    follows ~4 s; not    attack
 //                      him go           slowed -> attack
 //    backs slowly /    watches, lets    aggressive threat;   hesitates,
@@ -65,6 +65,20 @@ using UnityEngine.AI;
 //    is never cut: the decisions above wait until it ends. Contact - he
 //    is contactDistance from the bear's body - is an attack at once,
 //    from any phase, even in the middle of an action.
+// 5. GOOD, 27.11 (D-83, addition of 26.11):
+//    - SECOND MEETING: a face-off within secondMeetingMemory s after the
+//      last one ended - its patience is over. No stares, no cover: it
+//      opens with the lunge + sharp roar. Only backing away saves him:
+//      far enough (releaseAt) or hidden -> it lets him go (Release,
+//      patrol); stands impatientAttackAfter s after the lunge, comes at
+//      it, turns his back and walks / runs off -> attack.
+//    - First meeting: he turns his back and walks off -> it stalks him
+//      (a wrong move; was: threat, then cover). He backs away
+//      bluffChargeAfterBacking s in sight -> one roll, bluffChargeChance:
+//      BLUFF CHARGE (a chase that always veers off - BearChaseState
+//      mercy - runs off into the forest, lets him go).
+//    - He does not back away and is closer than goodLevel2Distance /
+//      goodLevel3Distance -> threat level 2 / 3.
 // =====================================================================
 public class BearFaceOffState : BearStateBehaviour
 {
@@ -162,6 +176,22 @@ public class BearFaceOffState : BearStateBehaviour
     [Header("Threat the player sees (D-76, 25.11)")]
     [Tooltip("Good: he stands (or walks off pretending) this long (s) -> level 1 'go away' (the angry stance). Backing away brings it down.")]
     public float goodLevel1After = 3f;
+    [Tooltip("Good: he does not back away and is closer than this (m) -> level 2: paw slam + sharp roar (27.11).")]
+    public float goodLevel2Distance = 10f;
+    [Tooltip("Good: he does not back away and is closer than this (m) -> level 3: lunge + sharp roar (27.11).")]
+    public float goodLevel3Distance = 6f;
+
+    [Header("Good: second meeting - patience over (27.11)")]
+    [Tooltip("A face-off this soon (s) after the last one ended is the second meeting: it opens with the lunge + sharp roar, no cover; only backing away saves him.")]
+    public float secondMeetingMemory = 120f;
+    [Tooltip("Second meeting: he stands this long (s) after the lunge -> attack.")]
+    public float impatientAttackAfter = 3f;
+
+    [Header("Good: bluff charge (27.11)")]
+    [Tooltip("First meeting: he has backed away this long (s) in its sight -> one roll for the bluff charge.")]
+    public float bluffChargeAfterBacking = 3f;
+    [Tooltip("Chance of the bluff charge: charges, veers off at the last moment (BearChaseState mercy, always), runs off into the forest, lets him go.")]
+    [Range(0f, 1f)] public float bluffChargeChance = 0.1f;
 
     [Header("Movement")]
     public float turnSpeed = 180f;
@@ -223,6 +253,12 @@ public class BearFaceOffState : BearStateBehaviour
     private bool pressing;              // no cover: stays and presses him to leave
     private float pressureTime;         // how long he has held his ground while pressed (s)
     private float level3Since = -1f;    // pressed: when the lunge level was reached
+    private float faceOffEndedAt = -999f; // the last face-off ended (second meeting, 27.11)
+    private bool impatient;             // Good, second meeting: patience over
+    private bool letGo;                 // impatient: released him, waits for BearBrain
+    private float standSince = -1f;     // impatient: he stands since (-1 = he does not)
+    private float backingFor;           // first meeting: he has backed away this long in sight (s)
+    private bool bluffRolled;           // the bluff charge was rolled in this face-off
 
     private float PhaseTime => Time.time - phaseStart;
     private BearMoodLevel Mood => mood != null ? mood.Level : BearMoodLevel.Good;
@@ -316,6 +352,7 @@ public class BearFaceOffState : BearStateBehaviour
 
         started = false;
         endedAt = Time.time;
+        faceOffEndedAt = Time.time;                         // second meeting (27.11)
 
         if (vision != null)
             vision.ClearLookTarget();
@@ -335,7 +372,7 @@ public class BearFaceOffState : BearStateBehaviour
     // ---------------------------------------------------------------
     private void Update()
     {
-        if (!Knowledge.HasLastKnownPosition || Knowledge.Player == null || reaction == null)
+        if (letGo || !Knowledge.HasLastKnownPosition || Knowledge.Player == null || reaction == null)
             return;
 
         Vector3 player = Knowledge.EstimatePlayerPosition(3f);
@@ -390,11 +427,27 @@ public class BearFaceOffState : BearStateBehaviour
         pressing = false;
         pressureTime = 0f;
         level3Since = -1f;
+        standSince = -1f;
+        backingFor = 0f;
+        bluffRolled = false;
+        letGo = false;
+        float sinceLast = Time.time - faceOffEndedAt;
+        impatient = Mood == BearMoodLevel.Good && sinceLast <= secondMeetingMemory;
         if (display != null)
             display.Begin();
 
         Knowledge.MarkNoticed("face-off - noticed at " + distance.ToString("F0") + " m");
         Log("NOTICED at " + distance.ToString("F0") + " m (" + why + ") - FACE-OFF");
+
+        // Second meeting (27.11): the lunge + sharp roar at once - the last warning.
+        if (impatient)
+        {
+            warned = true;
+            if (display != null)
+                display.WarnLunge(distance);
+            Log("SECOND MEETING (the last face-off ended " + sinceLast.ToString("F0") + " s ago) - patience over: " +
+                "lunge + sharp roar, no cover; only backing away saves him");
+        }
     }
 
     private void UpdateFaceOff(Vector3 player, float distance)
@@ -417,6 +470,8 @@ public class BearFaceOffState : BearStateBehaviour
         if ((act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow) &&
             reaction.TimeInCurrent >= backedAwayTime)
             hadRetreat = true;
+        if (act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow)
+            backingFor += Time.deltaTime;                   // bluff charge (27.11)
 
         UpdateTurnedAway(act);
 
@@ -424,7 +479,7 @@ public class BearFaceOffState : BearStateBehaviour
         // every decision below waits until it ends.
         if (display != null)
         {
-            display.Tick(WantedLevel(act), distance, player);
+            display.Tick(WantedLevel(act, distance), distance, player);
             if (display.IsBusy)
                 return;
         }
@@ -469,10 +524,31 @@ public class BearFaceOffState : BearStateBehaviour
     // Good: only scares him, no idea to kill.
     private void FaceOffGood(PlayerAction act, float distance)
     {
+        if (impatient)
+        {
+            FaceOffImpatient(act, distance);
+            return;
+        }
+
         if (pressing)
         {
             UpdatePressure(act, distance);
             return;
+        }
+
+        // Bluff charge (27.11): he has backed away in its sight long enough and
+        // has not hidden - once per face-off, a small chance it charges at him
+        // and veers off at the last moment (the chase always spares him).
+        if (!bluffRolled && backingFor >= bluffChargeAfterBacking)
+        {
+            bluffRolled = true;
+            if (Random.value < bluffChargeChance)
+            {
+                ChaseWithMercy(1f, "BLUFF CHARGE - he backed away " + backingFor.ToString("F0") +
+                                   " s in the open, did not hide; veers off at the last moment");
+                return;
+            }
+            Log("bluff charge: not this time (" + Mathf.RoundToInt(bluffChargeChance * 100f) + "%)");
         }
 
         if (act == PlayerAction.RunsAway || act == PlayerAction.WalksAway)
@@ -496,12 +572,10 @@ public class BearFaceOffState : BearStateBehaviour
             if (reaction.TimeInCurrent < bluffConfirm)
                 return;                                     // a step aside is not a bluff (11.11)
 
-            if (answer != Answer.Threat)
-            {
-                answer = Answer.Threat;
-                answerEnd = Time.time + threatTime;
-                Log("bluff - THREAT: growls, rears up on its hind legs, stays (placeholder)");
-            }
+            // 27.11: he turned his back on it - a wrong move: it stalks him
+            // (was: threat, then cover).
+            ToStalk("he turned his back and walks off (good mood) - a wrong move, it stalks him");
+            return;
         }
         else if (act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow || act == PlayerAction.Stands)
         {
@@ -517,6 +591,54 @@ public class BearFaceOffState : BearStateBehaviour
             StartLeave("he is " + distance.ToString("F0") + " m away (good mood)");
         else if (answer != Answer.None && Time.time >= answerEnd)
             StartLeave(answer == Answer.Threat ? "threatened enough (good mood)" : "watched enough (good mood)");
+    }
+
+    // Second meeting, Good (27.11): patience over. It opened with the lunge +
+    // sharp roar (StartFaceOff). Only backing away saves him: far enough ->
+    // it lets him go; stands impatientAttackAfter s after the lunge, turns
+    // his back and walks / runs off -> attack. Comes at it -> attack
+    // (ComesAtIt, warned). Hidden -> lets him go (HandleHidden).
+    private void FaceOffImpatient(PlayerAction act, float distance)
+    {
+        if (distance >= releaseAt)
+        {
+            LetGoImpatient("he backed away to " + distance.ToString("F0") + " m");
+            return;
+        }
+
+        if (act == PlayerAction.RunsAway)
+        {
+            Attack("he ran (second meeting)");
+            return;
+        }
+
+        if (act == PlayerAction.WalksAway)
+        {
+            standSince = -1f;
+            bool looksBack = hadRetreat ? !TurnedAwayLongEnough : reaction.TimeInCurrent < bluffConfirm;
+            if (!looksBack)
+                Attack("he turned his back and walked off at " + distance.ToString("F0") + " m (second meeting)");
+            return;
+        }
+
+        if (act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow)
+        {
+            standSince = -1f;
+            return;
+        }
+
+        // Stands (or a small step toward it): the clock runs.
+        if (standSince < 0f)
+            standSince = Time.time;
+        if (Time.time - standSince >= impatientAttackAfter)
+            Attack("he stood " + impatientAttackAfter.ToString("F0") + " s after the last warning (second meeting)");
+    }
+
+    private void LetGoImpatient(string why)
+    {
+        letGo = true;
+        Log("LETS HIM GO (second meeting): " + why + " - patrols");
+        Knowledge.Release("face-off, second meeting - " + why);
     }
 
     // Medium: a realistic bear - guards its territory.
@@ -645,7 +767,10 @@ public class BearFaceOffState : BearStateBehaviour
         switch (Mood)
         {
             case BearMoodLevel.Good:
-                StartLeave("he hid (good mood)");
+                if (impatient)
+                    LetGoImpatient("he hid");
+                else
+                    StartLeave("he hid (good mood)");
                 return;
 
             case BearMoodLevel.Angry:
@@ -686,6 +811,11 @@ public class BearFaceOffState : BearStateBehaviour
         switch (Mood)
         {
             case BearMoodLevel.Good:
+                if (impatient)
+                {
+                    Attack("he turned his back and went out of sight (second meeting)");
+                    return;
+                }
                 Log("he backed away, then turned away and went out of sight - the bear does not understand, stalks again");
                 ChangeState(BearState.Stalk);
                 return;
@@ -865,13 +995,17 @@ public class BearFaceOffState : BearStateBehaviour
         }
 
         if (phase != Phase.FaceOff)
+        {
             StartFaceOff(DistanceToPlayer(), "the last warning while leaving");   // turns back to him (resets warned)
+            if (impatient)
+                return;                                     // a second meeting opens with the lunge itself (27.11)
+        }
 
         warned = true;
         approachFrom = -1f;     // he has to come closer again
         AudioClip clip = warningRoarClip != null ? warningRoarClip : (rearPursuit != null ? rearPursuit.warningRoarClip : null);
         if (display != null)
-            display.WarnLunge();                            // the lunge + a sharp roar at the strike (26.11)
+            display.WarnLunge(DistanceToPlayer());          // the lunge + a sharp roar at the strike (26.11)
         else if (voice != null)
             voice.Play(clip, roarVolume);
         Log("LAST WARNING - roar" + (clip == null ? " (no clip)" : "") + ": " + why + "; comes on -> attack");
@@ -1078,6 +1212,8 @@ public class BearFaceOffState : BearStateBehaviour
     // ===============================================================
     private void SetPhase(Phase newPhase)
     {
+        if (phase == Phase.FaceOff && newPhase != Phase.FaceOff)
+            faceOffEndedAt = Time.time;                     // second meeting (27.11)
         phase = newPhase;
         phaseStart = Time.time;
         repathTimer = 0f;
@@ -1093,33 +1229,51 @@ public class BearFaceOffState : BearStateBehaviour
     // 0 "I see you", 1 "go away", 2 "last warning", 3 "I'll attack",
     // -1 = it walks after him (no standing threats).
     //   Good:   he stands or walks off pretending goodLevel1After s -> 1;
-    //           backing away brings it back to 0. Never above 1.
+    //           backing away brings it back to 0. Not backing and closer
+    //           than goodLevel2Distance / goodLevel3Distance -> 2 / 3 (27.11).
+    //           Second meeting: backing - 1, anything else - 3.
     //   Medium: counts down to the attack: the first third of the time
     //           to hide - 1, the second - 2, the last - 3.
     //   Angry:  the same, until its charge.
     // ---------------------------------------------------------------
-    private int WantedLevel(PlayerAction act)
+    private int WantedLevel(PlayerAction act, float distance)
     {
         if (answer == Answer.Follow)
             return -1;
 
-        if (pressing)                                       // no cover: up to the lunge, Good too
-            return Mathf.Clamp(1 + (int)(pressureTime / pressureStep), 1, 3);
+        bool backs = act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow;
 
-        if (Mood == BearMoodLevel.Good)
+        if (impatient)                                      // second meeting (27.11)
+            return backs ? 1 : 3;
+
+        int level;
+        if (pressing)                                       // no cover: up to the lunge, Good too
+            level = Mathf.Clamp(1 + (int)(pressureTime / pressureStep), 1, 3);
+        else if (Mood == BearMoodLevel.Good)
         {
             if (act == PlayerAction.Stands || answer == Answer.Threat)
                 goodImpatience += Time.deltaTime;
-            else if (act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow)
+            else if (backs)
                 goodImpatience = Mathf.Max(0f, goodImpatience - 2f * Time.deltaTime);
-            return goodImpatience >= goodLevel1After ? 1 : 0;
+            level = goodImpatience >= goodLevel1After ? 1 : 0;
         }
-
-        if (answer == Answer.Threat)
+        else if (answer == Answer.Threat)
             return LevelByTime(escapeDeadline, escapeTotal);
-        if (answer == Answer.Hesitate)
+        else if (answer == Answer.Hesitate)
             return LevelByTime(answerEnd, hesitateTotal);
-        return 0;
+        else
+            return 0;
+
+        // Good (27.11): he does not back away and is close - higher.
+        if (Mood == BearMoodLevel.Good &&
+            (act == PlayerAction.Stands || act == PlayerAction.Approaches || act == PlayerAction.WalksAway))
+        {
+            if (distance <= goodLevel3Distance)
+                level = Mathf.Max(level, 3);
+            else if (distance <= goodLevel2Distance)
+                level = Mathf.Max(level, 2);
+        }
+        return level;
     }
 
     private static int LevelByTime(float deadline, float total)

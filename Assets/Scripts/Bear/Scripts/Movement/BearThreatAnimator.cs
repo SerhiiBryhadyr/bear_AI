@@ -61,7 +61,7 @@ public class BearThreatAnimator : MonoBehaviour
     private BearVoice voice;
 
     // QueueSound: in which action, at which point (0-1), which sound.
-    private struct Queued { public int hash; public float at; public AudioClip clip; public float volume; }
+    private struct Queued { public int hash; public float at; public AudioClip clip; public float volume; public System.Action onPlay; }
     private readonly List<Queued> queued = new List<Queued>();
 
     public bool Ready { get; private set; }
@@ -168,12 +168,13 @@ public class BearThreatAnimator : MonoBehaviour
 
     // A sound at a point of an action (0-1 of its clip), e.g. the paws
     // hitting the ground. Dropped if the action ends before that point.
-    public void QueueSound(string action, float atNormalized, AudioClip clip, float volume)
+    // onPlay - called when it really plays (27.11: the breath after a roar starts from there).
+    public void QueueSound(string action, float atNormalized, AudioClip clip, float volume, System.Action onPlay = null)
     {
         if (!Ready || clip == null)
             return;
 
-        queued.Add(new Queued { hash = Hash(action), at = atNormalized, clip = clip, volume = volume });
+        queued.Add(new Queued { hash = Hash(action), at = atNormalized, clip = clip, volume = volume, onPlay = onPlay });
     }
 
     private void UpdateQueuedSound()
@@ -192,11 +193,18 @@ public class BearThreatAnimator : MonoBehaviour
                 if (info.normalizedTime >= q.at)
                 {
                     voice.Play(q.clip, q.volume);
+                    q.onPlay?.Invoke();
+                    if (logActions)
+                        Debug.Log("[ThreatAnim] plays " + q.clip.name);
                     queued.RemoveAt(i);
                 }
             }
             else if (next != q.hash && Time.time > requestHold)
+            {
+                if (logActions)
+                    Debug.Log("[ThreatAnim] dropped " + q.clip.name + " - the action ended before its point");
                 queued.RemoveAt(i);                         // the action is over (or was never played)
+            }
         }
     }
 

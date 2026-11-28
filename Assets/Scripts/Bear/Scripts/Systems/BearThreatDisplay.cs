@@ -15,7 +15,9 @@ using UnityEngine;
 // The face-off only says which level it wants now (Tick). This moves
 // there one step at a time, holds every level at least minLevelTime,
 // plays a random action of the level (not the same twice in a row) and
-// more actions of the level after a pause. Good never asks above 1.
+// more actions of the level after a pause. Good asks above 1 only when
+// he is close and does not back away, or in the second meeting (27.11).
+// Sharp roars are logged: clip, action, distance (27.11).
 //
 // The face-off's decisions (attack, chase, leave) wait while an action
 // plays (IsBusy): an action is never cut (25.11). Only contact (he ran
@@ -33,6 +35,8 @@ public class BearThreatDisplay : MonoBehaviour
     [Header("Level 0 - rears up")]
     [Tooltip("Good: chance it rears up at level 0.")]
     [Range(0f, 1f)] public float goodRearChance = 0.4f;
+    [Tooltip("Good rears up only when he is farther than this (m): it takes ~9 s - closer, it must answer him (27.11).")]
+    public float goodRearMinDistance = 10f;
     [Tooltip("Medium / Angry rear up only when he is farther than this (m): it takes ~9 s.")]
     public float rearMinDistance = 15f;
     [Tooltip("Medium / Angry, farther than rearMinDistance: chance it rears up.")]
@@ -50,8 +54,12 @@ public class BearThreatDisplay : MonoBehaviour
     [Header("Sounds (25.11: Assets/Audio/Bear, ElevenLabs)")]
     [Tooltip("Huffs, one at random (Bear_Huff_*). Empty - only the log.")]
     public AudioClip[] huffClips;
-    [Tooltip("Low growls in the angry stance, one at random (Bear_GrowlLow_*, Bear_Growl_*).")]
+    [Tooltip("Short growls in the angry stance, one at random (Bear_Growl_*; 27.11: no long rumbles).")]
     public AudioClip[] growlClips;
+    [Tooltip("Level 1: chance a pause brings a growl instead of peering + huff (27.11: growling all the time sounded like a crocodile).")]
+    [Range(0f, 1f)] public float growlChance = 0.3f;
+    [Tooltip("Level 1: chance peering comes with a huff (28.11: fewer sounds back to back).")]
+    [Range(0f, 1f)] public float peerHuffChance = 0.5f;
     [Tooltip("Ordinary roars (Bear_Roar_*, Bear_GrowlRoar_*) - when there is no attack roar. Empty = the warning roar of BearRearPursuitState.")]
     public AudioClip[] roarClips;
     [Tooltip("SHARP attack roars - with the lunge and the paw slam, at the moment of the strike (Bear_RoarAttack_*, 26.11). Empty - ordinary roars.")]
@@ -61,11 +69,18 @@ public class BearThreatDisplay : MonoBehaviour
     [Tooltip("Paw slam: the roar as it rears up - share of the clip (0-1; ~0.45 s of 3.0).")]
     [Range(0f, 1f)] public float slamRoarAt = 0.15f;
     [Tooltip("Jaw popping - level 2 (Bear_JawClack_*).")]
-    public AudioClip jawClip;
+    public AudioClip[] jawClips;                            // 28.11: real teeth, pitched down (Bear_JawClack_*), one at random
     [Tooltip("The paws hit the ground in the paw slam (Bear_PawThud_*).")]
     public AudioClip thudClip;
     [Tooltip("When the paws hit the ground in the paw slam: share of the clip (0-1; ~1.2 s of 3.0).")]
     [Range(0f, 1f)] public float thudAt = 0.4f;
+    [Tooltip("Chance the two paws land a moment apart - a double thud (28.11: always both at once sounded too even).")]
+    [Range(0f, 1f)] public float doubleThudChance = 0.6f;
+    [Tooltip("The second paw lands this much later: share of the clip (0.01 = ~38 ms in game).")]
+    public Vector2 doubleThudGap = new Vector2(0.008f, 0.02f);
+    [Tooltip("Soil and needles scattering right after the paws hit the ground (Bear_PawDebris_*, 28.11: the thud alone sounded lonely). Empty - none.")]
+    public AudioClip[] debrisClips;
+    [Range(0f, 1f)] public float debrisVolume = 0.8f;
     [Range(0f, 1f)] public float volume = 1f;
 
     [Header("Debug")]
@@ -89,6 +104,8 @@ public class BearThreatDisplay : MonoBehaviour
     private bool level0Done;
     private string lastAction = "";
     private string lastLevel0 = "";                         // across face-offs: not the same opening twice
+
+    private float lastDistance;                             // to him, for the roar log (27.11)
 
     private bool stepping;
     private Vector3 stepPoint;
@@ -125,6 +142,7 @@ public class BearThreatDisplay : MonoBehaviour
     // Every frame of the face-off: wanted = 0..3, or -1 (it walks after him).
     public void Tick(int wanted, float distance, Vector3 player)
     {
+        lastDistance = distance;
         if (stepping)
         {
             UpdateStep();
@@ -171,9 +189,11 @@ public class BearThreatDisplay : MonoBehaviour
             MoreOfLevel();
     }
 
-    // Good's last warning (he comes at it): the lunge. The roar - the face-off.
-    public void WarnLunge()
+    // Good's last warning (he comes at it; the second meeting): the lunge + sharp roar.
+    public void WarnLunge(float distance = -1f)
     {
+        if (distance >= 0f)
+            lastDistance = distance;
         stepping = false;
         level0Done = true;                                  // no opening after it
         if (Level < 1)
@@ -219,7 +239,8 @@ public class BearThreatDisplay : MonoBehaviour
     private void OpenLevel0(float distance)
     {
         bool good = mood == null || mood.Level == BearMoodLevel.Good;
-        float rear = good ? goodRearChance : (distance >= rearMinDistance ? rearChanceFar : 0f);
+        float rear = good ? (distance > goodRearMinDistance ? goodRearChance : 0f)
+                          : (distance >= rearMinDistance ? rearChanceFar : 0f);
 
         string pick = lastLevel0 != "rear" && Random.value < rear ? "rear" : "stare";
 
@@ -299,11 +320,12 @@ public class BearThreatDisplay : MonoBehaviour
                 return;                                     // stares on (the head on him)
 
             case 1:
-                pick = lastAction == "peer" ? "growl" : "peer";
+                pick = lastAction != "growl" && Random.value < growlChance ? "growl" : "peer";
                 if (pick == "peer")
                 {
                     anim.Play(BearThreatAnimator.AngryPeer);
-                    Huff();
+                    if (Random.value < peerHuffChance)
+                        Huff();
                 }
                 else
                     Growl();
@@ -370,7 +392,17 @@ public class BearThreatDisplay : MonoBehaviour
     {
         anim.Play(BearThreatAnimator.PawSlam);
         AttackRoar(BearThreatAnimator.PawSlam, slamRoarAt);
-        anim.QueueSound(BearThreatAnimator.PawSlam, thudAt, thudClip, volume);
+        // 28.11: the paws do not always land together - now and then a double thud.
+        float first = volume * Random.Range(0.85f, 1f);
+        if (Random.value < doubleThudChance)
+        {
+            anim.QueueSound(BearThreatAnimator.PawSlam, thudAt, thudClip, first * Random.Range(0.75f, 0.9f));
+            anim.QueueSound(BearThreatAnimator.PawSlam, thudAt + Random.Range(doubleThudGap.x, doubleThudGap.y), thudClip, first * Random.Range(0.55f, 0.8f));
+        }
+        else
+            anim.QueueSound(BearThreatAnimator.PawSlam, thudAt, thudClip, first);
+        if (debrisClips != null && debrisClips.Length > 0)    // the ground answers (28.11)
+            anim.QueueSound(BearThreatAnimator.PawSlam, thudAt + 0.01f, debrisClips[Random.Range(0, debrisClips.Length)], volume * debrisVolume);
     }
 
     // The lunge: a sharp roar at the moment of the strike.
@@ -391,9 +423,12 @@ public class BearThreatDisplay : MonoBehaviour
                 Debug.Log("[Threat] roar (no clip)");
             return;
         }
-        anim.QueueSound(action, at, clip, volume);
-        if (presence != null)
-            presence.AfterRoar(clip.length + 0.5f);         // breathes out after it (it starts a bit later)
+        // 27.11: the breath after it - from the moment the roar really plays
+        // (it was counted from the queue: the breath came while it still roared).
+        anim.QueueSound(action, at, clip, volume, () => { if (presence != null) presence.AfterRoar(clip.length); });
+        if (logLevels)
+            Debug.Log("[Threat] " + MoodName + " | SHARP ROAR " + clip.name + " - " + action + " at " +
+                      Mathf.RoundToInt(at * 100f) + "% of it, " + lastDistance.ToString("F1") + " m to him");
     }
 
     private void Huff() { Sound(huffClips, null, "huff"); }
@@ -404,7 +439,7 @@ public class BearThreatDisplay : MonoBehaviour
         if (clip != null && presence != null)
             presence.AfterRoar(clip.length);                // then it breathes out
     }
-    private void Jaw() { Sound(jawClip != null ? new[] { jawClip } : null, null, "jaw popping"); }
+    private void Jaw() { Sound(jawClips, null, "jaw popping"); }
 
     // One clip at random; none -> the fallback; none at all -> the log.
     private AudioClip Sound(AudioClip[] clips, AudioClip fallback, string what)

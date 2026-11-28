@@ -702,6 +702,12 @@ MonoBehaviour:
   loseContactTime: 15
   contactDistance: 1
   goodLevel1After: 3
+  goodLevel2Distance: 10
+  goodLevel3Distance: 6
+  secondMeetingMemory: 120
+  impatientAttackAfter: 3
+  bluffChargeAfterBacking: 3
+  bluffChargeChance: 0.1
   turnSpeed: 180
   repathInterval: 0.25
 --- !u!114 &694889849
@@ -763,7 +769,7 @@ MonoBehaviour:
   calmTime: {x: 20, y: 30}
   patternPause: 60
   loseContactTime: 60
-  huffClip: {fileID: 8300000, guid: 3b18057e0038a4ba88bcbe7fea1f1903, type: 3}
+  huffClip: {fileID: 8300000, guid: aa8bd0ec15bae4dada03e874badf7c8d, type: 3}
   fearClip: {fileID: 8300000, guid: 5c0f611a80a5b46fea8eabfd202ab324, type: 3}
   warningClip: {fileID: 8300000, guid: 71954df5220fe4b958b4e61e94ab1f2c, type: 3}
   volume: 1
@@ -840,6 +846,7 @@ MonoBehaviour:
   minLevelTime: {x: 2, y: 3}
   actionPause: {x: 2, y: 4}
   goodRearChance: 0.4
+  goodRearMinDistance: 10
   rearMinDistance: 15
   rearChanceFar: 0.4
   stepChance: 0.4
@@ -849,26 +856,34 @@ MonoBehaviour:
   huffClips:
   - {fileID: 8300000, guid: a3206dd32ebd74bfc9a2ca88ba3ef2ff, type: 3}
   - {fileID: 8300000, guid: 3fe68a761d8c0497893ca20cc83ebe9c, type: 3}
+  - {fileID: 8300000, guid: aab9ef4d8cedb4f8ea150aaa1407a1ff, type: 3}
   growlClips:
-  - {fileID: 8300000, guid: 56370616025b44136beaf8ae5601eedc, type: 3}
   - {fileID: 8300000, guid: 5332cf81959fd426d872f047463dedfe, type: 3}
   - {fileID: 8300000, guid: f5ccf57144b89477f9e0a2028da35eee, type: 3}
+  - {fileID: 8300000, guid: a076a73c294454d9a8a1120d7cce8ccf, type: 3}
+  growlChance: 0.3
+  peerHuffChance: 0.5
   roarClips:
   - {fileID: 8300000, guid: 03f3df30d73794c839477dc99c7435b0, type: 3}
   - {fileID: 8300000, guid: 71954df5220fe4b958b4e61e94ab1f2c, type: 3}
   - {fileID: 8300000, guid: 3fed55214c84d4d7eb11dc6ae37c1922, type: 3}
   attackRoarClips:
-  - {fileID: 8300000, guid: 0b83d97256382432a8c0a0bd23b2eb26, type: 3}
-  - {fileID: 8300000, guid: 1dc463817dfc941e583cf9a4b8039e08, type: 3}
   - {fileID: 8300000, guid: 99a06b402df2345d6b941c5aac547d69, type: 3}
-  - {fileID: 8300000, guid: 0faacf83115194a748bf1a6802679619, type: 3}
   - {fileID: 8300000, guid: 21b966f396fc34f86914574da2b6e1d3, type: 3}
   - {fileID: 8300000, guid: 7ac3ce8dae75842068efdbd99bc43bf8, type: 3}
   lungeRoarAt: 0.2
   slamRoarAt: 0.15
-  jawClip: {fileID: 8300000, guid: 397dce7157283434a94b15ccfb6e3c1f, type: 3}
+  jawClips:
+  - {fileID: 8300000, guid: 8ff6ad44ebd18451eb1a40d973f2bb9e, type: 3}
+  - {fileID: 8300000, guid: 1ea5b25c6b1bf4b298b8f2864282ef00, type: 3}
+  - {fileID: 8300000, guid: bf879a7779b0b4e5084a2d578df17581, type: 3}
   thudClip: {fileID: 8300000, guid: a0b3c75401aed4dfbb97644015022988, type: 3}
   thudAt: 0.4
+  doubleThudChance: 0.6
+  doubleThudGap: {x: 0.008, y: 0.02}
+  debrisClips:
+  - {fileID: 8300000, guid: afd30ab465d35483c8ddd3788ec46041, type: 3}
+  debrisVolume: 0.8
   volume: 1
   logLevels: 1
 --- !u!114 &694889875
@@ -911,37 +926,46 @@ MonoBehaviour:
   - {fileID: 8300000, guid: e518c28d6d013483dbf7f5757b925705, type: 3}
   - {fileID: 8300000, guid: 9fc261139c4b24537a44363c1a312461, type: 3}
   - {fileID: 8300000, guid: ae2f1c83a17fd421b926c405016d2819, type: 3}
-  - {fileID: 8300000, guid: fa5bb17d8cf484c8d8c6d20cec088cd1, type: 3}
   - {fileID: 8300000, guid: 480c47f25d5aa426ca922e009f12baf9, type: 3}
   deepBreaths:
   - {fileID: 8300000, guid: 5b50eb9031e1b494c9763c6829cc63fa, type: 3}
   - {fileID: 8300000, guid: ba5a410e0127a4cb89cb2e457ecf7bed, type: 3}
-  rumbleBreaths:
-  - {fileID: 8300000, guid: 29d8fb3b8f9db4925bc5c17516d86ac5, type: 3}
-  - {fileID: 8300000, guid: 8a8a595ec6847403fb4e1e2fcfb4c364, type: 3}
-  - {fileID: 8300000, guid: 2b3fd3e8b1b294d8d9088c50c340f7ff, type: 3}
-  - {fileID: 8300000, guid: 6c5b48bdd88d647ffa05cbce2c98944e, type: 3}
-  - {fileID: 8300000, guid: db0f19322c8ab4523a774bd3a654ca66, type: 3}
-  - {fileID: 8300000, guid: 214e87f375c124cf3829f71d0851d192, type: 3}
-  - {fileID: 8300000, guid: 7213dbc33522f42ba9498a9f3926f6ed, type: 3}
-  - {fileID: 8300000, guid: 8df0bff8e22044e34b2b8162efadda1b, type: 3}
-  - {fileID: 8300000, guid: 7c549329c94a04d3ab43b259334e97f9, type: 3}
-  - {fileID: 8300000, guid: 656876b73860543bc9770b760e5e1863, type: 3}
-  - {fileID: 8300000, guid: 7e8e41832fb48434792a528431db8d8a, type: 3}
-  - {fileID: 8300000, guid: 2cd77765f14944760b2f10a296720b8b, type: 3}
+  rumbleBreaths: []
+  tenseBreaths:
+  - {fileID: 8300000, guid: 4d09d808f4d8a4c559df57b79d0128eb, type: 3}
+  - {fileID: 8300000, guid: 49ad2bb6543d94e3293f2e40136d244a, type: 3}
+  - {fileID: 8300000, guid: 1c49a2055b19147d9b22b3f37b68bc9c, type: 3}
+  - {fileID: 8300000, guid: b30e5dc6f506e431f89fc6dc6ffccc5b, type: 3}
+  - {fileID: 8300000, guid: 844eefb36ad854739b7e471346e070e1, type: 3}
+  - {fileID: 8300000, guid: 224593ad96f6540abbb866ea28c1bf18, type: 3}
+  - {fileID: 8300000, guid: d244679537691481cab587a267701fe8, type: 3}
+  - {fileID: 8300000, guid: 51a0bdb03968b4950933d1fd66ed18b2, type: 3}
+  - {fileID: 8300000, guid: 84e634062ef4f4bd681ffd32b96b6613, type: 3}
+  rumbleChance: 0.2
+  threatBreathPause: {x: 1.5, y: 3}
+  threatBreathVolume: 0.71
+  afterVoiceGap: {x: 0.5, y: 1}
+  agitatedPauseScale: 0.6
   breathPause: {x: 0.6, y: 1.6}
   deepChance: 0.25
   breathLoop: {fileID: 8300000, guid: 24d867604a38240b0bc3bf62fa7d6bec, type: 3}
   pant: {fileID: 8300000, guid: bfae991618ec04401b34ff5996b0e2d1, type: 3}
-  afterRoar: {fileID: 8300000, guid: 8de3a077b7ffe416eb81c20367ed3e5d, type: 3}
+  afterRoars:
+  - {fileID: 8300000, guid: 12f4d74bece2b4b7ba4dcd7c67e2c10d, type: 3}
+  - {fileID: 8300000, guid: 327d58eeac23348c4b76bd653427f0cc, type: 3}
+  - {fileID: 8300000, guid: 1692deab1cc354256bcd72f7798396d6, type: 3}
+  afterRoarChance: 0.3
+  afterRoarCooldown: 15
   calmSounds:
   - {fileID: 8300000, guid: 39f42636c01a140ba833246bbfae25e2, type: 3}
   - {fileID: 8300000, guid: 546da98db8ee040c1b8637f1cd2b809c, type: 3}
+  - {fileID: 8300000, guid: ce70dfe717a5f43b083f6a0fe79de926, type: 3}
   calmRoars:
   - {fileID: 8300000, guid: 03f3df30d73794c839477dc99c7435b0, type: 3}
   - {fileID: 8300000, guid: 71954df5220fe4b958b4e61e94ab1f2c, type: 3}
   - {fileID: 8300000, guid: 3fed55214c84d4d7eb11dc6ae37c1922, type: 3}
   calmRoarChance: 0.12
+  roarWhenCalm: 0
   minDistance: 2
   maxDistance: 15
   volume: 1

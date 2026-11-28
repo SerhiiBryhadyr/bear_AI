@@ -145,7 +145,6 @@ public class BearRearPursuitState : BearStateBehaviour
     private BearChaseState chase;
     private PlayerSightOfBear playerSight;
     private BearFaceOffState faceOff;
-    private AudioSource voice;
 
     private Phase phase;
     private float phaseStart;
@@ -410,21 +409,7 @@ public class BearRearPursuitState : BearStateBehaviour
         if (warningRoarClip == null)
             return;
 
-        if (voice == null)
-        {
-            voice = GetComponent<AudioSource>();
-            if (voice == null)
-            {
-                voice = gameObject.AddComponent<AudioSource>();
-                voice.playOnAwake = false;
-                voice.spatialBlend = 1f;                        // 3D: from the bear's side, louder close by
-                voice.rolloffMode = AudioRolloffMode.Linear;
-                voice.minDistance = 5f;
-                voice.maxDistance = 60f;
-            }
-        }
-
-        voice.PlayOneShot(warningRoarClip, roarVolume);
+        BearVoice.On(gameObject).Play(warningRoarClip, roarVolume);   // 27.11: the bear's own voice source
     }
 
     private void NoTurnAfterWarning()

@@ -45,11 +45,12 @@ public static class BearSoundsSetup
 
         // Threats in the face-off (D-76).
         BearThreatDisplay display = Get<BearThreatDisplay>(bear);
-        display.huffClips = Many("Bear_Huff_01", "Bear_Huff_02");
-        display.growlClips = Many("Bear_GrowlLow_01", "Bear_Growl_01", "Bear_Growl_02");
+        display.huffClips = Many("Bear_Huff_01", "Bear_Huff_02").Concat(ByPrefix("Bear_Blow_")).ToArray();   // + nasal blows (27.11)
+        display.growlClips = Many("Bear_Growl_01", "Bear_Growl_02", "Bear_Growl_03");  // short only (27.11: Bear_GrowlLow_01, 3.5 s - too long, crocodile)
         display.roarClips = Many("Bear_Roar_01", "Bear_Roar_02", "Bear_GrowlRoar_01");
         display.attackRoarClips = ByPrefix("Bear_RoarAttack_");      // sharp roars (26.11); none - ordinary
-        display.jawClip = C("Bear_JawClack_01");
+        display.jawClips = ByPrefix("Bear_JawClack_");              // 28.11: _01 (a human tongue click) removed; _02-04 - real teeth, pitched down
+        display.debrisClips = ByPrefix("Bear_PawDebris_");          // 28.11: soil after the paw slam
         display.thudClip = C("Bear_PawThud_01");
 
         // The face-off's last warning; the close encounter.
@@ -59,7 +60,7 @@ public static class BearSoundsSetup
         if (close != null)
         {
             Undo.RecordObject(close, "Assign bear sounds");
-            close.huffClip = C("Bear_FearWoof_Low80");      // startled - an involuntary woof
+            close.huffClip = C("Bear_Woof_01");             // startled - a short sharp woof from the throat (28.11; the old woof sounded like a human voice)
             close.fearClip = C("Bear_Startle_01");          // startled and runs off
             close.warningClip = C("Bear_Roar_02");
         }
@@ -69,23 +70,37 @@ public static class BearSoundsSetup
         BearPresenceSounds presence = Get<BearPresenceSounds>(bear);
         presence.breaths = ByPrefix("Bear_Breath_");
         presence.deepBreaths = ByPrefix("Bear_BreathDeep_");
-        presence.rumbleBreaths = ByPrefix("Bear_BreathRumble_");
+        presence.rumbleBreaths = new AudioClip[0];                  // 28.11: throaty rumbles ("crocodile") removed (Bear/_rejected~)
+        presence.tenseBreaths = ByPrefix("Bear_BreathTense_");      // raspy face-off breaths (27.11)
         presence.breathLoop = C("Bear_BreathCalm_Loop_01");
         presence.pant = C("Bear_Pant_01");
-        presence.afterRoar = C("Bear_BreathAfterRoar_01");
-        presence.calmSounds = Many("Bear_Sniff_01", "Bear_Grumble_01");
+        presence.afterRoars = ByPrefix("Bear_BreathAfterRoar_");    // 28.11: _01 (a V8 exhaust) removed - new ones get picked up
+        presence.calmSounds = Many("Bear_Sniff_01", "Bear_Grumble_01").Concat(ByPrefix("Bear_Yawn_")).ToArray();   // + a calm drawn-out "yawn" (28.11)
         presence.calmRoars = Many("Bear_Roar_01", "Bear_Roar_02", "Bear_GrowlRoar_01");
+
+        // The forest (28.11): calm beds only (Forest_Bed_Still_*) - half the plants do
+        // not sway yet; wind one-shots stay (a gust now and then is fine). Volumes stay.
+        ForestAmbience forest = Object.FindObjectOfType<ForestAmbience>();
+        if (forest != null)
+        {
+            Undo.RecordObject(forest, "Assign bear sounds");
+            AudioClip[] still = ByPrefix("Forest_Bed_Still_", "Assets/Audio/Forest/");
+            if (still.Length > 0)
+                forest.beds = still;
+            EditorUtility.SetDirty(forest);
+            Debug.Log("[Sounds] forest: beds " + forest.beds.Length +  " (still), one-shots " + (forest.oneShots != null ? forest.oneShots.Length : 0));
+        }
 
         EditorUtility.SetDirty(bear);
         EditorSceneManager.MarkSceneDirty(bear.scene);
-        Debug.Log("[Sounds] attack roars " + display.attackRoarClips.Length + ", breaths " + presence.breaths.Length + ", deep " + presence.deepBreaths.Length + ", rumble " + presence.rumbleBreaths.Length);
+        Debug.Log("[Sounds] attack roars " + display.attackRoarClips.Length + ", breaths " + presence.breaths.Length + ", deep " + presence.deepBreaths.Length + ", rumble " + presence.rumbleBreaths.Length + ", tense " + presence.tenseBreaths.Length + ", huffs " + display.huffClips.Length);
         Debug.Log("[Sounds] assigned to " + bear.name + (missing.Count > 0 ? " - NOT found in " + Folder + ": " + string.Join(", ", missing) : " - all found") + ". Save the scene.");
     }
 
     // All clips in Folder whose names start with the prefix, sorted.
-    private static AudioClip[] ByPrefix(string prefix)
+    private static AudioClip[] ByPrefix(string prefix, string folder = Folder)
     {
-        return AssetDatabase.FindAssets(prefix + " t:AudioClip", new[] { Folder.TrimEnd('/') })
+        return AssetDatabase.FindAssets(prefix + " t:AudioClip", new[] { folder.TrimEnd('/') })
             .Select(AssetDatabase.GUIDToAssetPath)
             .Where(p => System.IO.Path.GetFileNameWithoutExtension(p).StartsWith(prefix))
             .OrderBy(p => p)

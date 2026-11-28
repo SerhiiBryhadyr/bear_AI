@@ -5,7 +5,10 @@ using UnityEngine;
 // fear, roars. A 3D AudioSource on the bear: from its side, louder
 // close by, heard up to maxDistance.
 // No scene setup: the first script that needs it adds it (On()).
-// Pattern 1 still plays its roar itself (tested code, not touched).
+// Pattern 1 plays its roar here too (27.11).
+// Its OWN AudioSource (27.11): it used to take the first one on the bear -
+// the breathing one (BearPresenceSounds), which drops its volume to 0
+// while a breath plays: roars were cut off and heard only within 15 m.
 // =====================================================================
 public class BearVoice : MonoBehaviour
 {
@@ -15,6 +18,9 @@ public class BearVoice : MonoBehaviour
     public float maxDistance = 60f;
 
     private AudioSource source;
+
+    // Until when its sounds play (28.11): the breathing waits for it.
+    public float BusyUntil { get; private set; }
 
     // The bear's voice: the existing one or a new one.
     public static BearVoice On(GameObject bear)
@@ -32,16 +38,13 @@ public class BearVoice : MonoBehaviour
             Setup();
 
         source.PlayOneShot(clip, volume);
+        BusyUntil = Mathf.Max(BusyUntil, Time.time + clip.length);
+        SoundJournal.Played(clip, "voice");
     }
 
-    // Uses the AudioSource already on the bear (pattern 1 adds one too),
-    // otherwise adds a 3D one.
+    // Its own 3D AudioSource - never shared (27.11).
     private void Setup()
     {
-        source = GetComponent<AudioSource>();
-        if (source != null)
-            return;
-
         source = gameObject.AddComponent<AudioSource>();
         source.playOnAwake = false;
         source.spatialBlend = 1f;

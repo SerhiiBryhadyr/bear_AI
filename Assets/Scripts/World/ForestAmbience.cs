@@ -146,6 +146,7 @@ public class ForestAmbience : MonoBehaviour
         source.volume = oneShotVolume * Random.Range(0.7f, 1f);
         source.clip = oneShots[pick];
         source.Play();
+        SoundJournal.Played(source.clip, "forest", source.pitch);
     }
 
     private AudioSource FreeShotSource()

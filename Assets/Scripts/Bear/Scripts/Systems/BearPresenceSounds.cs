@@ -10,7 +10,10 @@ using UnityEngine;
 //   Breathing is built from single breaths (26.11: one loop of rare
 //   heavy breaths sounded like a man in an oxygen mask): medium breaths
 //   with a deep one now and then (deepChance), a random pause between.
-//   face-off / close encounter - throaty rumbling breaths (rumbleBreaths)
+//   face-off / close encounter - tense raspy breaths (tenseBreaths; none -
+//       ordinary ones), a throaty rumble only now and then (rumbleChance),
+//       rarer and quieter (27.11: rumbling all the time sounded like a
+//       crocodile)
 //   calm (patrol, idle, sound, search) - breaths + now and then a sniff
 //       or a grumble (calmSoundInterval)
 //   stalking - breaths only, quieter and slower (stalkVolume): careful
@@ -27,6 +30,18 @@ public class BearPresenceSounds : MonoBehaviour
     public AudioClip[] deepBreaths;
     [Tooltip("Throaty rumbling breaths - face-off, close encounter (Bear_BreathRumble_*). Empty - ordinary breaths.")]
     public AudioClip[] rumbleBreaths;
+    [Tooltip("Tense raspy breaths - face-off, close encounter (Bear_BreathTense_*, 27.11). Empty - ordinary breaths.")]
+    public AudioClip[] tenseBreaths;
+    [Tooltip("Face-off: chance a breath is a throaty rumble (27.11).")]
+    [Range(0f, 1f)] public float rumbleChance = 0.2f;
+    [Tooltip("Face-off / close encounter: pause between breaths (s, random), on top of the breath itself (27.11; was 0.4-1.1).")]
+    public Vector2 threatBreathPause = new Vector2(1.5f, 3f);
+    [Tooltip("Face-off / close encounter: breathing volume (x; 0.71 = -3 dB), so growls and roars stand out (27.11).")]
+    [Range(0f, 1f)] public float threatBreathVolume = 0.71f;
+    [Tooltip("No breath while the bear's voice sounds (roar, growl, huff): the next one this long after it (s, random), 28.11 - sounds came back to back.")]
+    public Vector2 afterVoiceGap = new Vector2(0.5f, 1f);
+    [Tooltip("Threat level 2-3 (paw slam, lunge): pauses between breaths x this - it breathes faster when agitated (28.11).")]
+    [Range(0.2f, 1f)] public float agitatedPauseScale = 0.6f;
     [Tooltip("Pause between breaths (s, random), on top of the breath itself.")]
     public Vector2 breathPause = new Vector2(0.6f, 1.6f);
     [Tooltip("Share of deep breaths among ordinary ones.")]
@@ -36,11 +51,18 @@ public class BearPresenceSounds : MonoBehaviour
 
     [Header("Other clips (Assets/Audio/Bear)")]
     public AudioClip pant;                                  // Bear_Pant_01
-    public AudioClip afterRoar;                             // Bear_BreathAfterRoar_01
+    [Tooltip("Breaths after a roar, one at random (Bear_BreathAfterRoar_*). 28.11: the old one sounded like a V8 exhaust - removed; empty - none.")]
+    public AudioClip[] afterRoars;
+    [Tooltip("Chance a roar is followed by such a breath - now and then, not every time (28.11).")]
+    [Range(0f, 1f)] public float afterRoarChance = 0.3f;
+    [Tooltip("At most once per this many seconds (28.11).")]
+    public float afterRoarCooldown = 15f;
     public AudioClip[] calmSounds;                          // Bear_Sniff_01, Bear_Grumble_01
     [Tooltip("Calm: an ordinary roar now and then instead of a sniff - heard far (BearVoice), not a threat (26.11).")]
     public AudioClip[] calmRoars;
     [Range(0f, 1f)] public float calmRoarChance = 0.12f;
+    [Tooltip("Off from 28.11: the bear always keeps the human in mind and does not give itself away with a roar while it walks. A roar from afar comes later as its own event (frustration, D-79 plan).")]
+    public bool roarWhenCalm = false;
 
     [Header("How far and how loud")]
     [Tooltip("Full volume closer than this (m).")]
@@ -67,14 +89,19 @@ public class BearPresenceSounds : MonoBehaviour
     private AudioClip lastBreath;
     private BearAI bearAI;
     private BearMovement movement;
+    private BearVoice voice;
+    private BearThreatDisplay display;
     private float nextCalmSound;
     private float fastFor;
     private float afterRoarAt = -1f;
+    private float lastAfterRoar = -999f;
 
     private void Start()
     {
         bearAI = GetComponent<BearAI>();
         movement = GetComponent<BearMovement>();
+        voice = BearVoice.On(gameObject);
+        display = GetComponent<BearThreatDisplay>();
         loopSource = MakeSource(true);
         breathSource = MakeSource(false);
         shotSource = MakeSource(false);
@@ -91,8 +118,11 @@ public class BearPresenceSounds : MonoBehaviour
     // A breath right after a roar (call with the roar's length).
     public void AfterRoar(float roarLength)
     {
-        if (afterRoar != null)
-            afterRoarAt = Time.time + Mathf.Max(0f, roarLength - 0.2f);
+        if (afterRoars == null || afterRoars.Length == 0 ||
+            Time.time - lastAfterRoar < afterRoarCooldown || Random.value >= afterRoarChance)
+            return;                                         // 28.11: now and then, not after every roar
+        lastAfterRoar = Time.time;
+        afterRoarAt = Time.time + Mathf.Max(0f, roarLength - 0.2f);
     }
 
     private void Update()
@@ -111,7 +141,7 @@ public class BearPresenceSounds : MonoBehaviour
         if (afterRoarAt > 0f && Time.time >= afterRoarAt)
         {
             afterRoarAt = -1f;
-            PlayShot(afterRoar);
+            PlayShot(afterRoars[Random.Range(0, afterRoars.Length)]);
         }
 
         // After a run - panting.
@@ -129,7 +159,7 @@ public class BearPresenceSounds : MonoBehaviour
         if (calm && Time.time >= nextCalmSound)
         {
             nextCalmSound = Time.time + Random.Range(calmSoundInterval.x, calmSoundInterval.y);
-            if (calmRoars != null && calmRoars.Length > 0 && Random.value < calmRoarChance)
+            if (roarWhenCalm && calmRoars != null && calmRoars.Length > 0 && Random.value < calmRoarChance)
             {
                 AudioClip roar = calmRoars[Random.Range(0, calmRoars.Length)];
                 BearVoice.On(gameObject).Play(roar, volume);
@@ -143,15 +173,29 @@ public class BearPresenceSounds : MonoBehaviour
     private bool HasBreaths => breaths != null && breaths.Length > 0;
 
     // One breath at a time: the next starts after this one + a pause.
-    // Face-off - throaty rumbles; else ordinary, a deep one now and then.
+    // Face-off - tense breaths, a rumble now and then; else ordinary, a deep one now and then.
     private void UpdateBreathing(bool stalking, bool threat)
     {
         if (!HasBreaths || Time.time < nextBreath || shotSource.isPlaying)
             return;
 
-        AudioClip[] set = threat && rumbleBreaths != null && rumbleBreaths.Length > 0 ? rumbleBreaths
-                        : deepBreaths != null && deepBreaths.Length > 0 && Random.value < deepChance ? deepBreaths
-                        : breaths;
+        // 28.11: not over its voice - the next breath comes a moment after it.
+        if (voice != null && Time.time < voice.BusyUntil)
+        {
+            nextBreath = voice.BusyUntil + Random.Range(afterVoiceGap.x, afterVoiceGap.y);
+            return;
+        }
+
+        AudioClip[] set;
+        if (threat)
+        {
+            bool rumble = rumbleBreaths != null && rumbleBreaths.Length > 0 && Random.value < rumbleChance;
+            set = rumble ? rumbleBreaths
+                : tenseBreaths != null && tenseBreaths.Length > 0 ? tenseBreaths
+                : breaths;
+        }
+        else
+            set = deepBreaths != null && deepBreaths.Length > 0 && Random.value < deepChance ? deepBreaths : breaths;
         AudioClip clip = set[Random.Range(0, set.Length)];
         if (clip == lastBreath && set.Length > 1)
             clip = set[(System.Array.IndexOf(set, clip) + 1) % set.Length];
@@ -160,11 +204,14 @@ public class BearPresenceSounds : MonoBehaviour
             return;
 
         breathSource.clip = clip;
-        breathSource.volume = volume * (stalking ? stalkVolume : 1f);
+        breathSource.volume = volume * (stalking ? stalkVolume : threat ? threatBreathVolume : 1f);
         breathSource.pitch = Random.Range(0.95f, 1.05f);
         breathSource.Play();
+        SoundJournal.Played(clip, "breath", breathSource.pitch);
 
-        float pause = Random.Range(breathPause.x, breathPause.y) * (stalking ? 1.5f : threat ? 0.7f : 1f);
+        bool agitated = threat && display != null && display.Level >= 2;
+        float pause = threat ? Random.Range(threatBreathPause.x, threatBreathPause.y) * (agitated ? agitatedPauseScale : 1f)
+                             : Random.Range(breathPause.x, breathPause.y) * (stalking ? 1.5f : 1f);
         nextBreath = Time.time + clip.length / breathSource.pitch + pause;
     }
 
@@ -176,6 +223,7 @@ public class BearPresenceSounds : MonoBehaviour
         shotSource.volume = volume;
         shotSource.pitch = Random.Range(0.96f, 1.04f);
         shotSource.Play();
+        SoundJournal.Played(clip, "presence", shotSource.pitch);
     }
 
     private AudioSource MakeSource(bool loop)

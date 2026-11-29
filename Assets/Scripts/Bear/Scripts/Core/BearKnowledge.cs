@@ -97,6 +97,15 @@ public class BearKnowledge : MonoBehaviour
     public float noticedLookTimePerMeter = 0.03f;
     [Tooltip("This many seconds without such a look -> the bear decides it was not seen after all (D-43).")]
     public float noticedForgetTime = 10f;
+    [Tooltip("07 'noticed from afar' (29.11): beyond this distance (m) every meter adds noticedFarPerMeter instead - far away he must look much longer (40 m -> 3.6 s).")]
+    public float noticedNearDistance = 20f;
+    public float noticedFarPerMeter = 0.1f;
+    [Tooltip("The bear is partly hidden from him (less than this share visible) -> he must look noticedHiddenFactor times longer.")]
+    [Range(0f, 1f)] public float noticedPartlyHidden = 0.6f;
+    public float noticedHiddenFactor = 1.5f;
+    [Tooltip("07 p. 1 (29.11): he backs away facing the bear (within noticedReactAngle) this long (s), or stops right after moving and faces it - he reacts to it: noticed at once.")]
+    public float noticedReactTime = 0.7f;
+    public float noticedReactAngle = 45f;
 
     [Header("Debug")]
     [Tooltip("Log every sound contact (2-3 per second while chasing).")]
@@ -159,6 +168,8 @@ public class BearKnowledge : MonoBehaviour
     private BearVision vision;
     private PlayerAwareness playerAwareness;
     private PlayerSightOfBear playerSight;
+    private BearPlayerReaction reaction;    // 07 p. 1: reads how he reacts to it (29.11)
+    private float lastMovingSeenAt = -999f;
     private float lastContactTime;
     private Vector3 lastAreaCenter;
     private float lastAreaPickTime = -999f;
@@ -448,7 +459,8 @@ public class BearKnowledge : MonoBehaviour
     // ---------------------------------------------------------------
     private void UpdateNoticedBelief()
     {
-        if (!IsPlayerLookingAtBear())
+        string reacts = PlayerReactsToMe();
+        if (reacts == null && !IsPlayerLookingAtBear())
         {
             lookTimer = 0f;
             return;
@@ -456,8 +468,14 @@ public class BearKnowledge : MonoBehaviour
 
         lookTimer += Time.deltaTime;
 
+        // 07 'noticed from afar' (29.11): far away a look must last much longer; partly hidden - longer still.
         float distance = Flat(transform.position - vision.player.position).magnitude;
-        float needed = noticedLookTime + noticedLookTimePerMeter * distance;
+        float needed = noticedLookTime + noticedLookTimePerMeter * Mathf.Min(distance, noticedNearDistance) +
+                       noticedFarPerMeter * Mathf.Max(0f, distance - noticedNearDistance);
+        if (playerSight != null && playerSight.VisibleShare < noticedPartlyHidden)
+            needed *= noticedHiddenFactor;
+        if (reacts != null)
+            needed = 0f;                                    // he reacts to it - he has seen it (07 p. 1)
 
         if (lookTimer < needed)
             return;
@@ -469,7 +487,7 @@ public class BearKnowledge : MonoBehaviour
 
         BelievesNoticed = true;
         NoticedCount++;
-        Debug.Log("[Knowledge] bear believes it is NOTICED: the player looks straight at it (" +
+        Debug.Log("[Knowledge] bear believes it is NOTICED: " + (reacts ?? "the player looks straight at it") + " (" +
                   needed.ToString("F1") + " s, " + distance.ToString("F1") + " m)");
     }
 
@@ -490,6 +508,33 @@ public class BearKnowledge : MonoBehaviour
             playerSight = vision.player.GetComponent<PlayerSightOfBear>();
 
         return playerSight == null || playerSight.VisibleShare > 0f;
+    }
+
+    // 07 p. 1 (29.11): the bear reads him - he backs away facing it, or stops
+    // right after moving and faces it, while it is visible to him -> he has
+    // seen it. Null = no such reaction.
+    private string PlayerReactsToMe()
+    {
+        if (reaction == null)
+            reaction = GetComponent<BearPlayerReaction>();
+        if (reaction == null || vision.player == null)
+            return null;
+        if (playerSight == null)
+            playerSight = vision.player.GetComponent<PlayerSightOfBear>();
+        if (playerSight != null && playerSight.VisibleShare <= 0.1f)
+            return null;
+
+        PlayerAction act = reaction.Current;
+        float t = reaction.TimeInCurrent;
+        if (act != PlayerAction.Stands && act != PlayerAction.Unknown)
+            lastMovingSeenAt = Time.time;                   // "stopped" = stands right after moving
+        if ((act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow) &&
+            t >= noticedReactTime && reaction.FacingAngle <= noticedReactAngle)
+            return "he backs away facing it";
+        if (act == PlayerAction.Stands && t >= noticedReactTime && Time.time - lastMovingSeenAt <= noticedReactTime + 1.5f &&
+            reaction.FacingAngle <= noticedLookAngle)
+            return "he stopped and faces it";
+        return null;
     }
 
     // D-43: no straight look for noticedForgetTime -> "he did not see me".

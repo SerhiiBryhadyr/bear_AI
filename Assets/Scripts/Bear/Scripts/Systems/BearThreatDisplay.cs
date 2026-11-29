@@ -81,6 +81,9 @@ public class BearThreatDisplay : MonoBehaviour
     [Tooltip("Soil and needles scattering right after the paws hit the ground (Bear_PawDebris_*, 28.11: the thud alone sounded lonely). Empty - none.")]
     public AudioClip[] debrisClips;
     [Range(0f, 1f)] public float debrisVolume = 0.8f;
+    [Header("It lets him go (07 p. 2g, 29.11)")]
+    [Tooltip("Yawns for the 'side-on + yawn' ending (Bear_Yawn_*). Empty - only the log.")]
+    public AudioClip[] yawnClips;
     [Range(0f, 1f)] public float volume = 1f;
 
     [Header("Debug")]
@@ -103,7 +106,8 @@ public class BearThreatDisplay : MonoBehaviour
     private bool wasBusy;
     private bool level0Done;
     private string lastAction = "";
-    private string lastLevel0 = "";                         // across face-offs: not the same opening twice
+    private string lastLevel0 = "";
+    private string lastGesture = "";                       // not the same ending twice (07 p. 2g)                         // across face-offs: not the same opening twice
 
     private float lastDistance;                             // to him, for the roar log (27.11)
 
@@ -204,6 +208,53 @@ public class BearThreatDisplay : MonoBehaviour
         Say("LAST WARNING: lunge + sharp roar");
         Lunge();
         lastAction = "lunge";
+    }
+
+    // After its rush at him (07 p. 2c, the trial): the paw slam + sharp roar.
+    public void Slam(float distance)
+    {
+        lastDistance = distance;
+        stepping = false;
+        level0Done = true;
+        if (Level < 2)
+        {
+            Level = 2;
+            StartLevel();
+        }
+        Say("RUSH: paw slam + sharp roar (" + distance.ToString("F0") + " m)");
+        PawSlam();
+        lastAction = "paw";
+    }
+
+    // 07 p. 2g (29.11): it lets him go - one of the endings, not the same twice.
+    // Returns its name; "side" - the face-off turns the bear side-on.
+    public string LetGoGesture(float distance)
+    {
+        lastDistance = distance;
+        stepping = false;
+        level0Done = true;
+        Level = 0;
+        string[] all = { "huff", "side", "rear" };
+        string pick = all[Random.Range(0, all.Length)];
+        if (pick == lastGesture)
+            pick = all[(System.Array.IndexOf(all, pick) + 1 + Random.Range(0, all.Length - 1)) % all.Length];
+        lastGesture = pick;
+        switch (pick)
+        {
+            case "huff":
+                Huff();
+                Say("LETS HIM GO: huff + a nod toward him - 'go' (no nod animation yet)");
+                break;
+            case "side":
+                Sound(yawnClips, null, "yawn");
+                Say("LETS HIM GO: side-on + a yawn");
+                break;
+            default:
+                anim.Play(BearThreatAnimator.HindUp);
+                Say("LETS HIM GO: rears up, looks at him, drops down");
+                break;
+        }
+        return pick;
     }
 
     // The face-off ends or the bear starts walking: back to Locomotion.

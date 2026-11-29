@@ -52,6 +52,7 @@ public static class BearSoundsSetup
         display.jawClips = ByPrefix("Bear_JawClack_");              // 28.11: _01 (a human tongue click) removed; _02-04 - real teeth, pitched down
         display.debrisClips = ByPrefix("Bear_PawDebris_");          // 28.11: soil after the paw slam
         display.thudClip = C("Bear_PawThud_01");
+        display.yawnClips = ByPrefix("Bear_Yawn_");                 // 29.11: the "side-on + yawn" ending (07 p. 2g)
 
         // The face-off's last warning; the close encounter.
         BearFaceOffState faceOff = bear.GetComponent<BearFaceOffState>();
@@ -68,10 +69,13 @@ public static class BearSoundsSetup
         // Breathing, sniffing, panting (D-34). Single breaths - every file
         // with the prefix, so new variants are picked up by running it again.
         BearPresenceSounds presence = Get<BearPresenceSounds>(bear);
+        presence.minDistance = 3f;                                  // 07 (28.11): quiet sounds are heard up to ~25 m
+        presence.maxDistance = 25f;                                 // (was 15 m - the bear came close in silence, 29.11)
         presence.breaths = ByPrefix("Bear_Breath_");
         presence.deepBreaths = ByPrefix("Bear_BreathDeep_");
         presence.rumbleBreaths = new AudioClip[0];                  // 28.11: throaty rumbles ("crocodile") removed (Bear/_rejected~)
         presence.tenseBreaths = ByPrefix("Bear_BreathTense_");      // raspy face-off breaths (27.11)
+        presence.runBreaths = ByPrefix("Bear_BreathRun_");          // 29.11: fast hoarse breathing in a chase / rush
         presence.breathLoop = C("Bear_BreathCalm_Loop_01");
         presence.pant = C("Bear_Pant_01");
         presence.afterRoars = ByPrefix("Bear_BreathAfterRoar_");    // 28.11: _01 (a V8 exhaust) removed - new ones get picked up
@@ -93,7 +97,7 @@ public static class BearSoundsSetup
 
         EditorUtility.SetDirty(bear);
         EditorSceneManager.MarkSceneDirty(bear.scene);
-        Debug.Log("[Sounds] attack roars " + display.attackRoarClips.Length + ", breaths " + presence.breaths.Length + ", deep " + presence.deepBreaths.Length + ", rumble " + presence.rumbleBreaths.Length + ", tense " + presence.tenseBreaths.Length + ", huffs " + display.huffClips.Length);
+        Debug.Log("[Sounds] attack roars " + display.attackRoarClips.Length + ", breaths " + presence.breaths.Length + ", deep " + presence.deepBreaths.Length + ", rumble " + presence.rumbleBreaths.Length + ", tense " + presence.tenseBreaths.Length + ", run " + presence.runBreaths.Length + ", huffs " + display.huffClips.Length);
         Debug.Log("[Sounds] assigned to " + bear.name + (missing.Count > 0 ? " - NOT found in " + Folder + ": " + string.Join(", ", missing) : " - all found") + ". Save the scene.");
     }
 

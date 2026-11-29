@@ -18,6 +18,8 @@ using UnityEngine;
 //       or a grumble (calmSoundInterval)
 //   stalking - breaths only, quieter and slower (stalkVolume): careful
 //   No single breaths assigned - the old breathing loop (breathLoop).
+//   running hard (a chase; a rush in the face-off) - fast hoarse breaths one
+//       after another (runBreaths, 29.11: calm breathing behind him in a chase)
 //   after a run (faster than runSpeed for runTime s, then slow) - panting
 //   after a roar - AfterRoar() (BearThreatDisplay, the face-off)
 // =====================================================================
@@ -32,6 +34,10 @@ public class BearPresenceSounds : MonoBehaviour
     public AudioClip[] rumbleBreaths;
     [Tooltip("Tense raspy breaths - face-off, close encounter (Bear_BreathTense_*, 27.11). Empty - ordinary breaths.")]
     public AudioClip[] tenseBreaths;
+    [Tooltip("Running hard - a chase, a rush in the face-off: fast hoarse breaths one after another (Bear_BreathRun_*, 29.11). Empty - as before.")]
+    public AudioClip[] runBreaths;
+    [Tooltip("Gap between running breath clips (s, random).")]
+    public Vector2 runBreathGap = new Vector2(0f, 0.15f);
     [Tooltip("Face-off: chance a breath is a throaty rumble (27.11).")]
     [Range(0f, 1f)] public float rumbleChance = 0.2f;
     [Tooltip("Face-off / close encounter: pause between breaths (s, random), on top of the breath itself (27.11; was 0.4-1.1).")]
@@ -135,7 +141,9 @@ public class BearPresenceSounds : MonoBehaviour
         // Breathing: quiet while stalking, silent while a one-shot breathes for it.
         loopSource.volume = shotSource.isPlaying ? 0f : volume * (stalking ? stalkVolume : 1f);
         bool threat = state == BearState.FaceOff || state == BearState.CloseEncounter;
-        UpdateBreathing(stalking, threat);
+        bool running = runBreaths != null && runBreaths.Length > 0 &&
+                       (state == BearState.Chase || (threat && movement != null && movement.CurrentSpeed > runSpeed));
+        UpdateBreathing(stalking, threat, running);
 
         // After a roar - the breath.
         if (afterRoarAt > 0f && Time.time >= afterRoarAt)
@@ -174,7 +182,7 @@ public class BearPresenceSounds : MonoBehaviour
 
     // One breath at a time: the next starts after this one + a pause.
     // Face-off - tense breaths, a rumble now and then; else ordinary, a deep one now and then.
-    private void UpdateBreathing(bool stalking, bool threat)
+    private void UpdateBreathing(bool stalking, bool threat, bool running)
     {
         if (!HasBreaths || Time.time < nextBreath || shotSource.isPlaying)
             return;
@@ -187,7 +195,9 @@ public class BearPresenceSounds : MonoBehaviour
         }
 
         AudioClip[] set;
-        if (threat)
+        if (running)
+            set = runBreaths;                               // 29.11: a chase - not the calm breathing
+        else if (threat)
         {
             bool rumble = rumbleBreaths != null && rumbleBreaths.Length > 0 && Random.value < rumbleChance;
             set = rumble ? rumbleBreaths
@@ -204,13 +214,14 @@ public class BearPresenceSounds : MonoBehaviour
             return;
 
         breathSource.clip = clip;
-        breathSource.volume = volume * (stalking ? stalkVolume : threat ? threatBreathVolume : 1f);
+        breathSource.volume = volume * (running ? 1f : stalking ? stalkVolume : threat ? threatBreathVolume : 1f);
         breathSource.pitch = Random.Range(0.95f, 1.05f);
         breathSource.Play();
         SoundJournal.Played(clip, "breath", breathSource.pitch);
 
         bool agitated = threat && display != null && display.Level >= 2;
-        float pause = threat ? Random.Range(threatBreathPause.x, threatBreathPause.y) * (agitated ? agitatedPauseScale : 1f)
+        float pause = running ? Random.Range(runBreathGap.x, runBreathGap.y)
+                    : threat ? Random.Range(threatBreathPause.x, threatBreathPause.y) * (agitated ? agitatedPauseScale : 1f)
                              : Random.Range(breathPause.x, breathPause.y) * (stalking ? 1.5f : 1f);
         nextBreath = Time.time + clip.length / breathSource.pitch + pause;
     }

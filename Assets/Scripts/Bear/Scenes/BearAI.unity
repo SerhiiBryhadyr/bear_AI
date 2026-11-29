@@ -318,6 +318,12 @@ MonoBehaviour:
   noticedLookTime: 1
   noticedLookTimePerMeter: 0.03
   noticedForgetTime: 10
+  noticedNearDistance: 20
+  noticedFarPerMeter: 0.1
+  noticedPartlyHidden: 0.6
+  noticedHiddenFactor: 1.5
+  noticedReactTime: 0.7
+  noticedReactAngle: 45
   logSoundContacts: 1
 --- !u!114 &694889784
 MonoBehaviour:
@@ -363,6 +369,8 @@ MonoBehaviour:
   mercyDelay: {x: 1, y: 3}
   mercyDistance: 5
   mercyRunDistance: {x: 25, y: 35}
+  mercySideStep: {x: 5, y: 7}
+  veerDetour: 1.6
   mercyRunTime: 6
   attackHold: 2
   patternLoseContactTime: 6
@@ -448,6 +456,13 @@ MonoBehaviour:
   freezeViewAngle: 50
   unfreezeDelay: 0.5
   unfreezeBlindDelay: 2
+  freezeLimit: {x: 2, y: 4}
+  gazeCoverDistance: 12
+  gazeMinDistance: 12
+  hideDelayChances: {x: 0.5, y: 0.3}
+  hideSpeedScale: {x: 0.85, y: 1.15}
+  hideWalkIfCloser: 12
+  coverReadTime: {x: 3, y: 5}
   goodFaceOffDistance: 35
   onShowMaxSpeed: 1.8
   onShowVisible: 0.3
@@ -704,8 +719,39 @@ MonoBehaviour:
   goodLevel1After: 3
   goodLevel2Distance: 10
   goodLevel3Distance: 6
-  secondMeetingMemory: 120
+  secondMeetingMemory: 0
   impatientAttackAfter: 3
+  orientTime: 3
+  slowBackConfirm: 1
+  wrongStartBacking: 2
+  bluffAfterBacking: 1
+  followDistance: {x: 12, y: 15}
+  followCatchUp: 1.5
+  followMaxSpeed: 5
+  trialTime: 25
+  rushEvery: {x: 5, y: 8}
+  rushStopDistance: {x: 6, y: 8}
+  lastRushDistance: {x: 5, y: 6.5}
+  rushSpeed: 5.5
+  rushStand: {x: 1, y: 2}
+  rushStandBonus: 3
+  rushStandNeeded: 2
+  trialStandPause: 3
+  lookAwayAngle: 60
+  lookAwayTime: 1.5
+  departDistance: 30
+  departSpeed: 1.8
+  departMaxTime: 20
+  graceTime: {x: 5, y: 10}
+  testFirstMeetingOnly: 0
+  withdrawWalkSpeed: 2.2
+  withdrawTrotSpeed: 3.5
+  withdrawMaxTime: 12
+  advanceStep: {x: 1.5, y: 2}
+  advanceMinDistance: 4
+  advanceSpeed: 1.5
+  ownObstacleDistance: 3
+  ownObstacleTime: 4
   bluffChargeAfterBacking: 3
   bluffChargeChance: 0.1
   turnSpeed: 180
@@ -884,6 +930,8 @@ MonoBehaviour:
   debrisClips:
   - {fileID: 8300000, guid: afd30ab465d35483c8ddd3788ec46041, type: 3}
   debrisVolume: 0.8
+  yawnClips:
+  - {fileID: 8300000, guid: ce70dfe717a5f43b083f6a0fe79de926, type: 3}
   volume: 1
   logLevels: 1
 --- !u!114 &694889875
@@ -941,6 +989,12 @@ MonoBehaviour:
   - {fileID: 8300000, guid: d244679537691481cab587a267701fe8, type: 3}
   - {fileID: 8300000, guid: 51a0bdb03968b4950933d1fd66ed18b2, type: 3}
   - {fileID: 8300000, guid: 84e634062ef4f4bd681ffd32b96b6613, type: 3}
+  runBreaths:
+  - {fileID: 8300000, guid: dcfe672fe70c342bfa9393985de2bb3b, type: 3}
+  - {fileID: 8300000, guid: 3e787f02f61e241ed97409e03753cb07, type: 3}
+  - {fileID: 8300000, guid: edd7db54f61d3499087bf051b126804f, type: 3}
+  - {fileID: 8300000, guid: c7fbda298b67a431fa66eb27aa026dea, type: 3}
+  runBreathGap: {x: 0, y: 0.15}
   rumbleChance: 0.2
   threatBreathPause: {x: 1.5, y: 3}
   threatBreathVolume: 0.71
@@ -966,8 +1020,8 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 3fed55214c84d4d7eb11dc6ae37c1922, type: 3}
   calmRoarChance: 0.12
   roarWhenCalm: 0
-  minDistance: 2
-  maxDistance: 15
+  minDistance: 3
+  maxDistance: 25
   volume: 1
   stalkVolume: 0.3
   calmSoundInterval: {x: 8, y: 20}

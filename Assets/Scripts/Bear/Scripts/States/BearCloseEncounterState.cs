@@ -434,8 +434,9 @@ public class BearCloseEncounterState : BearStateBehaviour
 
         Movement.Stop();
         Movement.SetSpeedMultiplier(1f);
-        SetPhase(Phase.Calm, Random.Range(calmTime.x, calmTime.y));
-        Log("ran away, calms down " + phaseDuration.ToString("F0") + " s");
+        // 29.11 (07 p. 10): no extra calming - it calmed down while running; stopped =
+        // in control again -> stalking (he sees it -> the stalking turns it into the face-off).
+        ToStalk("ran away - stopped, in control again: stalks him (07 p. 10)");
     }
 
     // Stopped after running away: turns to where he probably is and
@@ -443,6 +444,13 @@ public class BearCloseEncounterState : BearStateBehaviour
     private void UpdateCalm(Vector3 player)
     {
         Stand(player);
+        // 29.11 (07 'under his gaze', p. 1): he found it and looks at it - no more
+        // standing it out (it stood 20 s while he stared from 22 m) - face-off.
+        if (PhaseTime >= 2f && Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer)
+        {
+            ToFaceOff("he found it after it fled - they see each other");
+            return;
+        }
         if (PhaseTime >= phaseDuration)
             ToStalk("calmed down after fleeing - comes back to look at him");
     }

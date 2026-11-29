@@ -40,7 +40,14 @@ using UnityEngine.AI;
 // 3. Head (D-32 logic): while walking its own way the bear turns its
 //    head (BearVision) to where it thinks the player is. The visible
 //    head turn comes with D-32.
-// 4. The bear sees the player looking its way -> freezes.
+// 4. The bear sees the player looking its way -> freezes. 07 p. 1 (29.11):
+//    not longer than freezeLimit s - he still looks: cover within
+//    gazeCoverDistance -> it walks there; none -> UNDER HIS GAZE it follows
+//    him openly at his pace, not closer than 12 m (07 'under his gaze');
+//    he looks away -> hidden stalking again. First sight (D-83): before
+//    it hides it may stand 0 / 1 / 2 s (hideDelayChances), speed varies;
+//    near cover - a walk, far - a run (not while he sees it); in cover it
+//    reads him coverReadTime s.
 // 5. Without sight (D-44): follows by ear and prediction
 //    (BearKnowledge.EstimatePlayerPosition). No contact at all - no
 //    sight AND no sound - for noContactPeekTime seconds -> it does not
@@ -130,6 +137,23 @@ public class BearStalkState : BearStateBehaviour
     public float unfreezeDelay = 0.5f;
     [Tooltip("Lost sight of him while frozen -> it cannot know if he still looks, stays still this long after his last look (s). In bushes sight flickers; with 0.5 s it went stop-go-stop (25.11).")]
     public float unfreezeBlindDelay = 2f;
+    [Tooltip("07 p. 1 (29.11): frozen under his look not longer than this (s, random) - then to cover close by, or after him openly.")]
+    public Vector2 freezeLimit = new Vector2(2f, 4f);
+    [Tooltip("...cover not farther than this (m) - it walks there; farther / none - it follows him openly at his pace.")]
+    public float gazeCoverDistance = 12f;
+    [Tooltip("Under his gaze it follows him not closer than this (m) - the 12 m boundary.")]
+    public float gazeMinDistance = 12f;
+    [Header("First sight (07 p. 1, 29.11)")]
+    [Tooltip("Before it hides: chance it goes at once / after 1 s / after 2 s (the rest). Not always the same - 'unfair if it always runs off the same way'.")]
+    public Vector2 hideDelayChances = new Vector2(0.5f, 0.3f);
+    [Tooltip("Its speed to cover x this (random) - not the same every time.")]
+    public Vector2 hideSpeedScale = new Vector2(0.85f, 1.15f);
+    [Tooltip("Cover closer than this (m) - it walks there; farther - runs (only where he does not see it).")]
+    public float hideWalkIfCloser = 12f;
+    [Tooltip("In cover it reads him this long (s, random) before it decides.")]
+    public Vector2 coverReadTime = new Vector2(3f, 5f);
+    [Tooltip("07 p. 1d 'impatience' (29.11): it sees him stand still this long (s) - no endless staring: it steps out and starts the face-off itself.")]
+    public float impatienceTime = 12f;
 
     [Header("Confident bear (D-83, 25.11)")]
     [Tooltip("Good: it believes he saw it closer than this (m) -> it does not slip away: stands its ground, face-off from a distance (harmless for him). Medium / Angry - encounterDistance as before.")]
@@ -201,7 +225,7 @@ public class BearStalkState : BearStateBehaviour
     public bool logTick = true;
     public float tickInterval = 1f;
 
-    private enum Phase { Walk, Pause, Freeze, Read, Peek }
+    private enum Phase { Walk, Pause, Freeze, Read, Peek, UnderGaze }
 
     // Out of the player's view an open place is still risky: he may turn
     // (canon D-35: a bear right behind is caught by the first look back).
@@ -289,6 +313,16 @@ public class BearStalkState : BearStateBehaviour
     private Vector3 firstCover;
     private float hideFirstStart;
     private float encounterHandoffAt = -999f;   // an encounter sent it here (it has already hidden)
+    private float freezeUntil;              // 07 p. 1 (29.11): the freeze limit
+    private bool gazeToCover;               // under his gaze: walks to cover (true) or follows him (false)
+    private Vector3 gazeCover;
+    private float gazeKeep;                 // under his gaze: keeps this far from him (m)
+    private float gazeRepathAt;
+    private float hideDelayUntil;           // first sight: stands this long before it goes (0 / 1 / 2 s)
+    private float hideScale = 1f;
+    private float hideReadUntil = -1f;      // in cover: reads him until then
+    private float peekStart;                // 29.11: the peek must not hang
+    private float stillFor;                 // 07 p. 1d: it sees him stand still this long (s)
 
     // ---------------------------------------------------------------
     // Setup / cleanup.
@@ -320,7 +354,9 @@ public class BearStalkState : BearStateBehaviour
     {
         Knowledge.SetLoseContactTime(stalkLoseContactTime);
         Movement.SetSneak(true);      // crouched walk while stalking (BearAnimator, 14.11)
-        knownNoticedCount = Knowledge.NoticedCount;
+        // 29.11: it came here already believing he sees it (after fleeing he walked up and
+        // stared 20 s) - that counts as "spotted" at once, not only a new look.
+        knownNoticedCount = Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer ? Knowledge.NoticedCount - 1 : Knowledge.NoticedCount;
         hasTarget = false;
         arrived = false;
         lagging = false;
@@ -328,6 +364,7 @@ public class BearStalkState : BearStateBehaviour
         sideRoute = Vector3.zero;
         peekAttempts = 0;
         lastPeekTime = -999f;
+        stillFor = 0f;
         lookingAhead = false;
         lookSwitchAt = Time.time + Random.Range(lookOnTime.x, lookOnTime.y);
         StartWalk();
@@ -343,8 +380,15 @@ public class BearStalkState : BearStateBehaviour
         {
             hidingFirst = true;
             hideFirstStart = Time.time;
+            float roll = Random.value;
+            float delay = roll < hideDelayChances.x ? 0f : roll < hideDelayChances.x + hideDelayChances.y ? 1f : 2f;
+            hideDelayUntil = Time.time + delay;
+            hideFirstStart += delay;
+            hideScale = Random.Range(hideSpeedScale.x, hideSpeedScale.y);
+            hideReadUntil = -1f;
             Debug.Log("[Stalk] first sight - first into the nearest cover, " +
-                      FlatDistance(transform.position, firstCover).ToString("F0") + " m (D-83)");
+                      FlatDistance(transform.position, firstCover).ToString("F0") + " m (D-83)" +
+                      (delay > 0f ? ", after " + delay.ToString("F0") + " s standing (07 p. 1)" : ", at once"));
         }
 
         tickTimer = 0f;
@@ -397,6 +441,19 @@ public class BearStalkState : BearStateBehaviour
 
         if (CheckSpotted(distance))
             return;
+
+        // 07 p. 1d (29.11): he just stands - it does not stare for ever.
+        bool still = (mood == null || mood.Level == BearMoodLevel.Good) &&            // Good only (Medium / Angry - not described yet)
+                     Knowledge.IsSeeingPlayer && Flat(Knowledge.LastKnownVelocity).magnitude < 0.3f;
+        stillFor = still ? stillFor + Time.deltaTime : 0f;
+        if (stillFor >= impatienceTime)
+        {
+            stillFor = 0f;
+            hidingFirst = false;
+            Debug.Log("[Stalk] IMPATIENT: he has stood still " + impatienceTime.ToString("F0") + " s - it steps out and starts the face-off itself (07 p. 1d)");
+            ToFaceOff(distance, "impatient - he stood still " + impatienceTime.ToString("F0") + " s");
+            return;
+        }
 
         if (phase == Phase.Read)
         {
@@ -456,7 +513,8 @@ public class BearStalkState : BearStateBehaviour
             // stands its ground (the face-off, harmless for him) up to
             // goodFaceOffDistance. Medium / Angry - only close, as before.
             bool good = mood == null || mood.Level == BearMoodLevel.Good;
-            float standsAt = good ? Mathf.Max(encounterDistance, goodFaceOffDistance) : encounterDistance;
+            // 07 'noticed from afar' (29.11): Good - a face-off at any distance (was: only up to goodFaceOffDistance, farther it 'read' him and stalked on).
+            float standsAt = good ? float.MaxValue : encounterDistance;
             if (distance <= standsAt)
             {
                 string how = distance <= encounterDistance ? "too close to hide" : "it does not slip away - stands its ground (good, D-83)";
@@ -555,32 +613,106 @@ public class BearStalkState : BearStateBehaviour
         {
             lastWatchedTime = Time.time;
 
-            if (phase != Phase.Freeze)
+            if (phase != Phase.Freeze && phase != Phase.UnderGaze)
             {
                 // Freezes anywhere - moving draws the eye (D-83: the 25.11
                 // "in the open it walks on" looked like running away). If he
                 // keeps looking straight at it, BearKnowledge decides "he sees
                 // me" -> CheckSpotted -> a Good bear stands its ground.
                 phase = Phase.Freeze;
+                freezeUntil = Time.time + Random.Range(freezeLimit.x, freezeLimit.y);
                 Movement.Stop();
                 destinationSet = false;
 
                 if (logChoices)
                     Debug.Log("[Stalk] FREEZE: the player looks this way");
             }
-
-            return true;
+        }
+        else if (phase != Phase.Freeze && phase != Phase.UnderGaze)
+            return false;
+        else
+        {
+            float wait = Knowledge.IsSeeingPlayer ? unfreezeDelay : unfreezeBlindDelay;
+            if (Time.time - lastWatchedTime >= wait)
+            {
+                if (phase == Phase.UnderGaze && logChoices)
+                    Debug.Log("[Stalk] he looked away - stalks hidden again (07 'under his gaze')");
+                StartWalk();
+                return false;
+            }
         }
 
-        if (phase != Phase.Freeze)
-            return false;
+        // 07 p. 1 (29.11): not a statue for ever (it stood while he backed away
+        // 60 -> 84 m and lost him) - then cover close by, or after him openly.
+        if (phase == Phase.Freeze && watched && Time.time >= freezeUntil)
+            StartUnderGaze();
+        if (phase == Phase.UnderGaze)
+            UpdateUnderGaze();
+        return true;
+    }
 
-        float wait = Knowledge.IsSeeingPlayer ? unfreezeDelay : unfreezeBlindDelay;
-        if (Time.time - lastWatchedTime < wait)
-            return true;
+    private void StartUnderGaze()
+    {
+        // Where he IS (29.11: a 6 s prediction put a walking-in player behind the bear - "cover" was a step back).
+        Vector3 player = Knowledge.LastKnownPosition;
+        phase = Phase.UnderGaze;
+        destinationSet = false;
+        gazeRepathAt = 0f;
+        float near = float.MaxValue;
+        Vector3 point = transform.position;
+        if (cover != null && cover.Find(player, out point, 0.03f))
+            near = FlatDistance(point, transform.position);
+        gazeToCover = near <= gazeCoverDistance && near > 2f;
+        if (gazeToCover)
+        {
+            gazeCover = point;
+            if (logChoices)
+                Debug.Log("[Stalk] FREEZE over - he still looks: walks to cover " + near.ToString("F0") + " m (07 p. 1)");
+            return;
+        }
+        gazeKeep = Mathf.Max(gazeMinDistance, FlatDistance(player, transform.position));
+        if (logChoices)
+            Debug.Log("[Stalk] FREEZE over - he still looks, no cover close: follows him openly at his pace, ~" +
+                      gazeKeep.ToString("F0") + " m (07 'under his gaze')");
+    }
 
-        StartWalk();
-        return false;
+    private void UpdateUnderGaze()
+    {
+        Vector3 player = Knowledge.EstimatePlayerPosition(1f);
+        if (gazeToCover)
+        {
+            if (FlatDistance(transform.position, gazeCover) <= arriveDistance)
+            {
+                phase = Phase.Freeze;                       // in cover, he still looks - a new freeze
+                freezeUntil = Time.time + Random.Range(freezeLimit.x, freezeLimit.y);
+                StandAndFace(player);
+                if (logChoices)
+                    Debug.Log("[Stalk] in cover under his look - freezes again");
+                return;
+            }
+            Movement.SetSpeed(onShowMaxSpeed);              // a walk in his sight
+            if (!destinationSet)
+            {
+                Movement.MoveTo(gazeCover);
+                destinationSet = true;
+            }
+            return;
+        }
+
+        float distance = FlatDistance(player, transform.position);
+        if (distance > gazeKeep + 1f)
+        {
+            Movement.SetSpeed(Mathf.Clamp(PlayerSpeed() + 0.3f, 1.2f, 4.5f));
+            if (Time.time >= gazeRepathAt)
+            {
+                gazeRepathAt = Time.time + 0.25f;
+                Vector3 to = Flat(player - transform.position).normalized;
+                Movement.MoveTo(player - to * gazeKeep);
+                destinationSet = true;
+            }
+        }
+        else
+            StandAndFace(player);
     }
 
     private bool PlayerLooksAtMe(float maxAngle)
@@ -654,6 +786,7 @@ public class BearStalkState : BearStateBehaviour
         phase = Phase.Peek;
         phaseTimer = peekLookTime;
         peekArrived = false;
+        peekStart = Time.time;
         destinationSet = false;
 
         peekAim = PeekAim(player);
@@ -740,8 +873,12 @@ public class BearStalkState : BearStateBehaviour
                 destinationSet = true;
             }
 
-            if (FlatDistance(transform.position, peekPoint) <= arriveDistance)
+            // 29.11: it stood ~10 s short of the point (not on its NavMesh?) - stopped or 6 s -> looks from here.
+            bool stuck = Time.time - peekStart > 1f && Movement.HasReachedDestination() || Time.time - peekStart > 6f;
+            if (FlatDistance(transform.position, peekPoint) <= arriveDistance || stuck)
             {
+                if (stuck && FlatDistance(transform.position, peekPoint) > arriveDistance)
+                    Debug.Log("[Stalk] peek: could not get to the point (" + FlatDistance(transform.position, peekPoint).ToString("F0") + " m left) - looks from here");
                 peekArrived = true;
                 Movement.Stop();
                 destinationSet = false;
@@ -1330,18 +1467,46 @@ public class BearStalkState : BearStateBehaviour
     // believes he does not see it. There (or after 12 s) - stalking as usual.
     private void UpdateHideFirst(Vector3 player)
     {
-        bool there = FlatDistance(transform.position, firstCover) <= arriveDistance;
-        if (there || Time.time - hideFirstStart > 12f)
+        // 07 p. 1 (29.11): it may stand a moment before it goes (0 / 1 / 2 s).
+        if (Time.time < hideDelayUntil)
+        {
+            StandAndFace(player);
+            return;
+        }
+
+        // In cover: reads him coverReadTime s, then stalks.
+        if (hideReadUntil >= 0f)
+        {
+            StandAndFace(player);
+            if (Time.time < hideReadUntil)
+                return;
+            hidingFirst = false;
+            hasTarget = false;
+            Debug.Log("[Stalk] read him from cover - stalks from here");
+            return;
+        }
+
+        float left = FlatDistance(transform.position, firstCover);
+        if (left <= arriveDistance)
+        {
+            hideReadUntil = Time.time + Random.Range(coverReadTime.x, coverReadTime.y);
+            StandAndFace(player);
+            Debug.Log("[Stalk] in cover - reads him " + (hideReadUntil - Time.time).ToString("F0") + " s (07 p. 1)");
+            return;
+        }
+        if (Time.time - hideFirstStart > 12f)
         {
             hidingFirst = false;
             hasTarget = false;
             StandAndFace(player);
-            Debug.Log("[Stalk] " + (there ? "in cover" : "did not get to cover in 12 s") + " - stalks from here");
+            Debug.Log("[Stalk] did not get to cover in 12 s - stalks from here");
             return;
         }
 
-        float speed = OnShow(player) ? onShowMaxSpeed : Mathf.Max(WalkSpeed(true, false), 5f);
-        Movement.SetSpeed(speed);
+        // Near - a walk; far - a run, only where it believes he does not see it.
+        bool walk = left <= hideWalkIfCloser || OnShow(player);
+        float speed = walk ? onShowMaxSpeed : Mathf.Max(WalkSpeed(true, false), 5f);
+        Movement.SetSpeed(speed * hideScale);
         if (!destinationSet)
         {
             Movement.MoveTo(firstCover);

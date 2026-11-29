@@ -76,6 +76,10 @@ public class BearChaseState : BearStateBehaviour
     public float mercyDistance = 5f;
     [Tooltip("Mercy: the bear runs this far from the player (m), to its side, into the forest.")]
     public Vector2 mercyRunDistance = new Vector2(25f, 35f);
+    [Tooltip("Mercy (29.11): first it steps this far (m, random) SIDEWAYS - square to the line to him - so the veer never runs through him; then into the forest.")]
+    public Vector2 mercySideStep = new Vector2(5f, 7f);
+    [Tooltip("Room to veer off (29.11): the NavMesh path sideways and on may be at most this many times longer than straight - else it is a wall, no bluff, attack.")]
+    public float veerDetour = 1.6f;
     [Tooltip("Mercy run at most this long (s), then it lets the player go.")]
     public float mercyRunTime = 6f;
     [Tooltip("Attack placeholder: stands this long (s) after catching up, then lets the player go.")]
@@ -94,6 +98,12 @@ public class BearChaseState : BearStateBehaviour
     // Given by a pattern before the switch (Prepare).
     private bool prepared;
     private float preparedMercy;
+    private bool preparedStalkAfter;
+    private bool stalkAfterMercy;   // 29.11 (07 p. 2a): a bluff charge ends in stalking, not patrol
+    private bool preparedTrialIfFaces;
+    private bool trialIfFaces;      // 29.11 (07 p. 2b): Good, he ran - turns to face it -> brakes -> face-off (the trial)
+    private bool facingStop;        // ...braking now
+    private BearPlayerReaction reaction;
     private string reason = "";
 
     private bool willSpare;
@@ -101,16 +111,26 @@ public class BearChaseState : BearStateBehaviour
     private float spareDelay;
     private BearBodyPoints bodyPoints;
     private Vector3 mercyPoint;
+    private Vector3 mercyWaypoint;  // 29.11: first a step aside - the veer never crosses him
+    private NavMeshPath veerPath;   // 29.11: checks there is room to veer off
+    private bool mercyAside;        // still on that first sideways leg
+    private string pathFail = "";  // why the last PathOk failed (diagnosis)
     private float timer;
 
     // ---------------------------------------------------------------
     // A pattern calls this RIGHT BEFORE ChangeState(Chase):
     // mercyChance 0 = attack for sure, 0.95 = almost always spares.
     // ---------------------------------------------------------------
-    public void Prepare(float mercyChance, string why)
+    // stalkAfter (29.11, 07 p. 2a): after veering off it STALKS him (patterns
+    // wait 60 s) instead of letting him go - a bluff charge, not the end of the story.
+    // trialIfFaces (29.11, 07 p. 2b): Good, first meeting, he ran - if he turns to face
+    // it before the mercy (stands or backs away), it brakes and goes back to the face-off.
+    public void Prepare(float mercyChance, string why, bool stalkAfter = false, bool trialIfFaces = false)
     {
         prepared = true;
         preparedMercy = mercyChance;
+        preparedStalkAfter = stalkAfter;
+        preparedTrialIfFaces = trialIfFaces;
         reason = why;
     }
 
@@ -128,6 +148,11 @@ public class BearChaseState : BearStateBehaviour
         if (prepared)
         {
             prepared = false;
+            stalkAfterMercy = preparedStalkAfter;
+            preparedStalkAfter = false;
+            trialIfFaces = preparedTrialIfFaces;
+            preparedTrialIfFaces = false;
+            facingStop = false;
             mode = ChaseMode.FromPattern;
             Knowledge.SetLoseContactTime(patternLoseContactTime);
             willSpare = Random.value < preparedMercy;
@@ -140,6 +165,8 @@ public class BearChaseState : BearStateBehaviour
             return;
         }
 
+        trialIfFaces = false;
+        facingStop = false;
         mode = ChaseMode.FromTracking;
         reason = "the player runs away";
         Debug.Log("[Chase] started: the player runs away, " + DistanceToPlayer().ToString("F1") + " m");
@@ -192,6 +219,13 @@ public class BearChaseState : BearStateBehaviour
             return;
         }
 
+        // 29.11 (07 p. 2b): he ran, then turned to face it - it brakes, then the face-off.
+        if (mode == ChaseMode.FromPattern && (facingStop || (trialIfFaces && PlayerTurnedToFaceIt())))
+        {
+            UpdateFacingStop();
+            return;
+        }
+
         if (mode == ChaseMode.FromPattern && willSpare && TimeToSpare())
         {
             StartMercy();
@@ -228,6 +262,44 @@ public class BearChaseState : BearStateBehaviour
             spareAt = Time.time + spareDelay;
 
         return spareAt >= 0f && Time.time >= spareAt;
+    }
+
+    // 29.11 (07 p. 2b): he stopped running and faces it (stands or backs away) -
+    // not when it is already too close to brake (8 m).
+    private bool PlayerTurnedToFaceIt()
+    {
+        if (reaction == null)
+            reaction = GetComponent<BearPlayerReaction>();
+        if (reaction == null || !Knowledge.IsSeeingPlayer || DistanceToPlayer() < 8f)
+            return false;
+        PlayerAction act = reaction.Current;
+        return (act == PlayerAction.Stands || act == PlayerAction.BacksAwaySlow || act == PlayerAction.BacksAway) &&
+               reaction.TimeInCurrent >= 0.5f && reaction.FacingAngle <= 45f;
+    }
+
+    private void UpdateFacingStop()
+    {
+        if (!facingStop)
+        {
+            facingStop = true;
+            Debug.Log("[Chase] he turned to face it (" + reaction.Current + ", " + DistanceToPlayer().ToString("F1") +
+                      " m) - brakes, back to the face-off (07 p. 2b)");
+        }
+        float speed = Mathf.Max(0f, Movement.CurrentSpeed - brakeDeceleration * Time.deltaTime);
+        Movement.LimitSpeed(speed);
+        if (speed > 1f)
+            return;
+
+        Movement.Stop();
+        BearFaceOffState faceOff = GetComponent<BearFaceOffState>();
+        if (faceOff == null)
+        {
+            facingStop = false;
+            trialIfFaces = false;
+            return;
+        }
+        faceOff.Begin(DistanceToPlayer(), "he ran, then turned to face it", -1f, false, true);
+        ChangeState(BearState.FaceOff);
     }
 
     // Seen slower than calmSpeed long enough. Not seeing = unknown, timer resets.
@@ -379,20 +451,133 @@ public class BearChaseState : BearStateBehaviour
         else
             mercyPoint = transform.position + direction * 15f;
 
+        // 29.11: the straight line to mercyPoint could pass right through him
+        // (he stopped in front of it -> CONTACT -> attack, "it ran through me").
+        // So first a step SIDEWAYS, square to the line bear -> him: from there on
+        // it is never closer to him than it is now (~5 m), then into the forest.
+        Vector3 toHim = Flat(player - transform.position);
+        Vector3 square = Vector3.Cross(Vector3.up, toHim.sqrMagnitude > 0.01f ? toHim.normalized : transform.forward);
+        if (Vector3.Dot(square, side) < 0f)
+            square = -square;                               // the same side as the final run
+
+        // 07 (29.11): nowhere to veer off (a ravine - walls on both sides) -> no mercy, it attacks.
+        if (!FindVeer(player, out Vector3 room))
+        {
+            willSpare = false;
+            spareAt = -1f;
+            Debug.Log("[Chase] NO ROOM TO VEER OFF (walls on both sides) - it cannot spare him here -> ATTACK (" + reason + ")");
+            return;
+        }
+        if (Vector3.Dot(room, square) < 0f)
+            square = -square;                               // the side where there is room
+        direction = (square + away * 0.5f).normalized;
+        mercyPoint = player + direction * distance;
+        if (NavMesh.SamplePosition(mercyPoint, out NavMeshHit hit2, 8f, NavMesh.AllAreas))
+            mercyPoint = hit2.position;
+
+        mercyWaypoint = transform.position + square * Random.Range(mercySideStep.x, mercySideStep.y);
+        if (NavMesh.SamplePosition(mercyWaypoint, out NavMeshHit aside, 4f, NavMesh.AllAreas))
+            mercyWaypoint = aside.position;
+        mercyAside = true;
+
         mode = ChaseMode.Mercy;
         timer = mercyRunTime;
         Movement.SetSpeed(chaseSpeed * 0.8f);
-        Movement.MoveTo(mercyPoint);
+        Movement.MoveTo(mercyWaypoint);
 
         Debug.Log("[Chase] MERCY at " + DistanceToPlayer().ToString("F1") + " m: veers off into the forest (" + reason + ")");
+    }
+
+    // 07 (29.11): is there room to veer off, left or right? A NavMesh path
+    // sideways (mercySideStep) and on ~20 m into the forest; a stone or a
+    // bush is walked around - only a real wall (a ravine) blocks: no path,
+    // or a path more than veerDetour times longer than the straight line.
+    public bool FindVeer(Vector3 player, out Vector3 sideDirection)
+    {
+        Vector3 toHim = Flat(player - transform.position);
+        Vector3 fwd = toHim.sqrMagnitude > 0.01f ? toHim.normalized : transform.forward;
+        Vector3 square = Vector3.Cross(Vector3.up, fwd);
+        float first = Random.value < 0.5f ? 1f : -1f;
+        string why = "";
+
+        for (int k = 0; k < 2; k++)
+        {
+            Vector3 dir = square * (k == 0 ? first : -first);
+            Vector3 aside = transform.position + dir * mercySideStep.y;
+            Vector3 beyond = aside + (dir - fwd * 0.3f).normalized * 20f;
+            bool ok = PathOk(transform.position, aside);
+            string leg = ok ? "on 20 m" : "the step aside";
+            ok = ok && PathOk(aside, beyond);
+            if (ok)
+            {
+                sideDirection = dir;
+                return true;
+            }
+            why += (k == 0 ? "" : "; ") + (k == 0 ? "first side" : "other side") + ": " + leg + " - " + pathFail;
+        }
+        Debug.Log("[Chase] veer check failed (29.11 diagnosis): " + why);
+        sideDirection = Vector3.zero;
+        return false;
+    }
+
+    private bool PathOk(Vector3 from, Vector3 to)
+    {
+        NavMeshAgent agent = GetComponent<NavMeshAgent>();
+        NavMeshQueryFilter filter = new NavMeshQueryFilter
+        {
+            agentTypeID = agent != null ? agent.agentTypeID : 0,
+            areaMask = NavMesh.AllAreas
+        };
+        if (!NavMesh.SamplePosition(from, out NavMeshHit a, 2f, filter) || !NavMesh.SamplePosition(to, out NavMeshHit b, 4f, filter))
+        {
+            pathFail = "no NavMesh there";
+            return false;
+        }
+        if (veerPath == null)
+            veerPath = new NavMeshPath();
+        if (!NavMesh.CalculatePath(a.position, b.position, filter, veerPath) || veerPath.status != NavMeshPathStatus.PathComplete)
+        {
+            pathFail = "no path";
+            return false;
+        }
+
+        float length = 0f;
+        Vector3[] corners = veerPath.corners;
+        for (int i = 1; i < corners.Length; i++)
+            length += Vector3.Distance(corners[i - 1], corners[i]);
+        float straight = Vector3.Distance(a.position, b.position);
+        pathFail = "detour x" + (length / Mathf.Max(0.1f, straight)).ToString("F1");
+        return length <= veerDetour * straight + 1f;
     }
 
     private void UpdateMercy()
     {
         timer -= Time.deltaTime;
 
+        if (mercyAside)                                     // 29.11: the sideways step first
+        {
+            if (Flat(mercyWaypoint - transform.position).magnitude > 1.5f && mercyRunTime - timer < 1.5f)
+                return;
+            mercyAside = false;
+            Movement.MoveTo(mercyPoint);
+            return;
+        }
+
         if (timer > 0f && Flat(mercyPoint - transform.position).magnitude > 2f)
             return;
+
+        if (stalkAfterMercy)                                // 29.11: a bluff charge -> it keeps him in mind
+        {
+            stalkAfterMercy = false;
+            BearStalkState stalk = GetComponent<BearStalkState>();
+            if (stalk != null)
+            {
+                stalk.PausePatterns(60f, "after a bluff charge / mercy");
+                Debug.Log("[Chase] veered off into the forest, now STALKS him - it keeps him in mind (" + reason + ")");
+                ChangeState(BearState.Stalk);
+                return;
+            }
+        }
 
         Knowledge.Release("mercy after a chase (" + reason + ")");
     }

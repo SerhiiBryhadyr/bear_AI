@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f56b1ff3e5526447fb5b9a93679a92cd, type: 3}
+  m_Name: Day
+  m_EditorClassIdentifier: 
+  lightRotation: {x: 47.094147, y: 326.31293, z: 352.4341}
+  lightColor: {r: 0.6503649, g: 0.745283, b: 0.6661846, a: 1}
+  lightIntensity: 2
+  indirectMultiplier: 1
+  shadowType: 2
+  shadowStrength: 1
+  skybox: {fileID: 2100000, guid: 5fb2c903d94dea6409b63aa1a30b3e92, type: 2}
+  ambientMode: 0
+  ambientIntensity: 0.99
+  ambientSky: {r: 0.212, g: 0.227, b: 0.259, a: 1}
+  ambientEquator: {r: 0.114, g: 0.125, b: 0.133, a: 1}
+  ambientGround: {r: 0.047, g: 0.043, b: 0.035, a: 1}
+  reflectionIntensity: 1
+  fog: 0
+  fogColor: {r: 0.3270737, g: 0.36479336, b: 0.3962264, a: 1}
+  fogMode: 2
+  fogDensity: 0.0005
+  fogStart: 0
+  fogEnd: 300
+  volumeProfile: {fileID: 0}

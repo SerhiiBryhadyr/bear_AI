@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f56b1ff3e5526447fb5b9a93679a92cd, type: 3}
+  m_Name: Night
+  m_EditorClassIdentifier: 
+  lightRotation: {x: 30, y: 326.31293, z: 0}
+  lightColor: {r: 0.627451, g: 0.7058824, b: 1, a: 1}
+  lightIntensity: 0.5
+  indirectMultiplier: 1
+  shadowType: 2
+  shadowStrength: 0.7
+  skybox: {fileID: 2100000, guid: 3122f6fe68f8a4aa197c9df7b92f090b, type: 2}
+  ambientMode: 1
+  ambientIntensity: 1
+  ambientSky: {r: 0.105882354, g: 0.16470589, b: 0.2901961, a: 1}
+  ambientEquator: {r: 0.0627451, g: 0.101960786, b: 0.17254902, a: 1}
+  ambientGround: {r: 0.019607844, g: 0.03137255, b: 0.050980393, a: 1}
+  reflectionIntensity: 0.5
+  fog: 1
+  fogColor: {r: 0.101960786, g: 0.13725491, b: 0.2, a: 1}
+  fogMode: 3
+  fogDensity: 0.01
+  fogStart: 0
+  fogEnd: 300
+  volumeProfile: {fileID: 11400000, guid: a1d62d143b58b4818854b236d718d7bd, type: 2}

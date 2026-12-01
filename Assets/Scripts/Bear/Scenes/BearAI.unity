@@ -428,6 +428,16 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 04d7dca70e5d9436aa2b0ca1649d1e47, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  farHoldNotRetreat: 1
+  farCommitToPlace: 1
+  farDodge: 1
+  farStayWhileHeStands: 1
+  farDodgeLine: 10
+  farDodgeLookAhead: 3
+  farDodgeClear: {x: 15, y: 20}
+  farDodgeWalkIfFarther: 20
+  farDodgeWalkSpeed: 1.8
+  farDodgeTrotSpeed: 4
   minDistance: 12
   searchRadius: 50
   ownSidePoints: 14
@@ -721,7 +731,23 @@ MonoBehaviour:
   goodLevel2Distance: 10
   goodLevel3Distance: 6
   secondMeetingMemory: 120
+  laterWindow: 2
+  followChance2: 0.35
+  followMeters2: {x: 8, y: 12}
+  followChance3: 0.65
+  followMeters3: {x: 10, y: 20}
+  shortTrialFrom: 4
+  shortTrialTime: {x: 10, y: 15}
+  shortTrialMaxRushes: 2
+  standWarnAfter: {x: 2, y: 3}
   impatientAttackAfter: 3
+  laterLungeDistance: 20
+  glanceEvery: {x: 3, y: 4}
+  glanceTime: 1
+  glanceHeadOnlyAngle: 120
+  departToCover: 1
+  farPhaseTime: 45
+  farPhaseDistance: {x: 35, y: 40}
   orientTime: 3
   slowBackConfirm: 1
   wrongStartBacking: 2
@@ -746,7 +772,7 @@ MonoBehaviour:
   graceTime: {x: 5, y: 10}
   closeInDistance: 20
   closeInSpeed: 1.8
-  testFirstMeetingOnly: 1
+  testFirstMeetingOnly: 0
   withdrawWalkSpeed: 2.2
   withdrawTrotSpeed: 3.5
   withdrawMaxTime: 12

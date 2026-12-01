@@ -66,12 +66,7 @@ using UnityEngine.AI;
 //    is contactDistance from the bear's body - is an attack at once,
 //    from any phase, even in the middle of an action.
 // 5. GOOD, 27.11 (D-83, addition of 26.11):
-//    - SECOND MEETING: a face-off within secondMeetingMemory s after the
-//      last one ended - its patience is over. No stares, no cover: it
-//      opens with the lunge + sharp roar. Only backing away saves him:
-//      far enough (releaseAt) or hidden -> it lets him go (Release,
-//      patrol); stands impatientAttackAfter s after the lunge, comes at
-//      it, turns his back and walks / runs off -> attack.
+//    - MEETINGS 2, 3, 4+ - rewritten on 30.11, see 8.
 //    - First meeting: he turns his back and walks off -> it stalks him
 //      (a wrong move; was: threat, then cover). He backs away
 //      bluffChargeAfterBacking s in sight -> one roll, bluffChargeChance:
@@ -110,6 +105,28 @@ using UnityEngine.AI;
 //      out of his sight -> lets him go (graceTime s).
 //    - After it let him go once, every next face-off is the second meeting
 //      (07 p. 8), no time limit. testFirstMeetingOnly - for tests.
+// 8. GOOD, MEETINGS 2, 3, 4+ by 07 p. 8 (30.11, D-86; 1.12) - separate
+//    meetings with alike rules, numbered over the whole game (goodMeetings):
+//    - CALM OPENING (1.12) like the first: looks at him / rears up. RIGHT
+//      RETREAT: slow backing (S+Shift / crouched) begun within laterWindow s
+//      of the face-off's start and held slowBackConfirm s. Then by the
+//      meeting number: 2nd - follows him followChance2 (followMeters2 m),
+//      else only watches him go; 3rd - followChance3 (followMeters3 m); 4th+
+//      - a SHORT TRIAL (shortTrialTime s, at most shortTrialMaxRushes
+//      rushes, the mistakes of p. 2c). Slow backing begun too late - the
+//      short trial too. S bluffAfterBacking s -> bluff charge -> stalking.
+//    - He stands after the window: closer than laterLungeDistance - the
+//      lunge + sharp roar (the last warning); farther - it walks at him
+//      first (CloseIn). After the lunge he stands standWarnAfter s -> one
+//      more warning (paw slam + roar); impatientAttackAfter s more -> attack.
+//    - Before the lunge (no warning yet, D-50): walks off -> stalking (p. 4),
+//      runs -> a chase with mercy (p. 5), comes at it -> p. 6. After it:
+//      walks / runs off, comes at it -> attack.
+//    - The meeting is over and he is alive -> no patrol, no grace. He still
+//      watches it: it walks away and looks back over its shoulder every
+//      glanceEvery s; he does not look / hid -> STALKING from afar,
+//      farPhaseTime s at farPhaseDistance m, the patterns wait as long
+//      (BearStalkState.FarPhaseNext; the old "noticed" does not count).
 // =====================================================================
 public class BearFaceOffState : BearStateBehaviour
 {
@@ -212,11 +229,42 @@ public class BearFaceOffState : BearStateBehaviour
     [Tooltip("Good: he does not back away and is closer than this (m) -> level 3: lunge + sharp roar (27.11).")]
     public float goodLevel3Distance = 6f;
 
-    [Header("Good: second meeting - patience over (27.11)")]
-    [Tooltip("A face-off this soon (s) after the last one ended is the second meeting: it opens with the lunge + sharp roar, no cover; only backing away saves him.")]
+    [Header("Good: meetings 2, 3, 4+ (07 p. 8, 30.11)")]
+    [Tooltip("A face-off this soon (s) after the last one ended is the next meeting (after 'lets him go' - any time): it opens with the lunge + sharp roar.")]
     public float secondMeetingMemory = 120f;
-    [Tooltip("Second meeting: he stands this long (s) after the lunge -> attack.")]
+    [Tooltip("The right retreat: slow backing (S+Shift / crouched) begun within this long (s) of the lunge's start and held slowBackConfirm s.")]
+    public float laterWindow = 2f;
+    [Tooltip("Meeting 2, the right retreat: the chance it follows him...")]
+    [Range(0f, 1f)] public float followChance2 = 0.35f;
+    [Tooltip("...this far (m, random) - at his pace, growls, no rushes; then watches him go.")]
+    public Vector2 followMeters2 = new Vector2(8f, 12f);
+    [Tooltip("Meeting 3: the chance it follows him...")]
+    [Range(0f, 1f)] public float followChance3 = 0.65f;
+    public Vector2 followMeters3 = new Vector2(10f, 20f);
+    [Tooltip("From this meeting on the right retreat gives the SHORT TRIAL - the top for Good.")]
+    public int shortTrialFrom = 4;
+    [Tooltip("The short trial: this long (s, random) of slow backing...")]
+    public Vector2 shortTrialTime = new Vector2(10f, 15f);
+    [Tooltip("...with at most this many rushes (looking away still costs one).")]
+    public int shortTrialMaxRushes = 2;
+    [Tooltip("He stands after the lunge this long (s, random) -> one more warning: the paw slam + roar.")]
+    public Vector2 standWarnAfter = new Vector2(2f, 3f);
+    [Tooltip("...and stands this long (s) more after it -> attack.")]
     public float impatientAttackAfter = 3f;
+    [Tooltip("Meeting 2+: he stands after the window - closer than this (m) it lunges at once; farther it first walks at him (1.12).")]
+    public float laterLungeDistance = 20f;
+    [Tooltip("A meeting 2+ is over and he still watches it: it walks away and looks back over its shoulder every this many seconds (s, random)...")]
+    public Vector2 glanceEvery = new Vector2(3f, 4f);
+    [Tooltip("...for this long (s).")]
+    public float glanceTime = 1f;
+    [Tooltip("The look back: he is within this angle (deg) from where it walks - the head turns on the move (the head reaches 80 deg, the eyes see ~45 deg more); farther - it stops and turns the body a bit.")]
+    public float glanceHeadOnlyAngle = 120f;
+    [Tooltip("1.12: it walks to a cover - the nearest to him, hidden from him, not closer to him than the bear (aside). Off = some way off from him.")]
+    public bool departToCover = true;
+    [Tooltip("A meeting is over, he is alive: it stalks him from afar this long (s); the patterns wait as long.")]
+    public float farPhaseTime = 45f;
+    [Tooltip("...at least this far from him (m, random).")]
+    public Vector2 farPhaseDistance = new Vector2(35f, 40f);
 
     [Header("Good, first meeting: 07 p. 2 (29.11 night)")]
     [Tooltip("After the face-off began he has this long (s) to start backing away slowly (S+Shift / crouched) - the right start: it only watches him go.")]
@@ -348,13 +396,28 @@ public class BearFaceOffState : BearStateBehaviour
     private float pressureTime;         // how long he has held his ground while pressed (s)
     private float level3Since = -1f;    // pressed: when the lunge level was reached
     private float faceOffEndedAt = -999f; // the last face-off ended (second meeting, 27.11)
-    private bool impatient;             // Good, second meeting: patience over
-    private bool letGo;                 // impatient: released him, waits for BearBrain
-    private float standSince = -1f;     // impatient: he stands since (-1 = he does not)
+    private bool impatient;             // Good, meeting 2+ (07 p. 8)
+    private bool letGo;                 // it let him go (07 p. 2g), waits for BearBrain
+    private float standSince = -1f;     // meeting 2+: he stands since (-1 = he does not)
+    private float standWarnAt;          // meeting 2+: he stands this long -> the paw slam warning
+    private bool standWarned;           // meeting 2+: the paw slam warning was given
+    private float warnIdleAt = -1f;     // meeting 2+: the warning ended - the last seconds count from here
+    private int goodMeetings;           // Good meetings begun over the game, the first included (07 p. 8 counter)
+    private int meetingNo;              // this meeting's number
+    private float escortLeft;           // meeting 2 / 3: still to follow him (m)
+    private Vector3 escortLastPlayer;
+    private float growlAt;
+    private float trialFull;            // the trial's full length (s): trialTime or the short one
+    private int rushesDone;
+    private int maxRushes = -1;         // -1 = no limit
+    private bool laterDepart;           // meeting 2+ over, he watches it: it walks away, looking back (1.12)
+    private float glanceAt;
+    private float glanceUntil = -1f;
+    private bool glanceStops;           // the look back needs the body - it stops for it
     private int advancedLevel;          // Good, he stands: the last threat level it stepped on
     private Vector3 advanceTarget;
     private float advanceUntil = -1f;   // stepping toward him until then
-    private enum GoodStep { Reading, SeeOff, Follow, Trial, Victory }   // 07 p. 2 (29.11 night)
+    private enum GoodStep { Reading, SeeOff, Follow, Trial, Victory, Escort }   // 07 p. 2 (29.11 night); Escort - p. 8 (30.11)
     private GoodStep goodStep;
     private bool wrongStart;            // he started wrong - slow backing no longer saves him at once
     private float sBackFor;             // S while it follows (s)
@@ -377,7 +440,6 @@ public class BearFaceOffState : BearStateBehaviour
     private bool departing;             // the Withdraw phase walks away after it let him go
     private bool releasedOnce;          // it let him go once - every next face-off is the second meeting (07 p. 8)
     private bool closingIn;             // 07 p. 1c: walks at him from afar
-    private int rightRetreats;          // how many times he backed away right (07 p. 8 counter)
     private Vector3 withdrawPoint;
     private float unseenFor;            // withdraw: he has not seen it this long (s)
     private PlayerSightOfBear playerSight;  // withdraw: is the bear still in his view (07 p. 2c)
@@ -469,7 +531,7 @@ public class BearFaceOffState : BearStateBehaviour
         float escapeTime = hasPending ? pendingEscapeTime : -1f;
         hasPending = false;
 
-        StartFaceOff(distance, why, escapeTime);
+        StartFaceOff(distance, why, escapeTime, true);
     }
 
     private void OnDisable()
@@ -535,7 +597,8 @@ public class BearFaceOffState : BearStateBehaviour
     // 1. FACE-OFF by mood (D-52)
     // ===============================================================
     // escapeTime: Medium, how long he has to hide (found again - shorter).
-    private void StartFaceOff(float distance, string why, float escapeTime = -1f)
+    // newMeeting: a new face-off, not a turn back inside the same one - counted (07 p. 8).
+    private void StartFaceOff(float distance, string why, float escapeTime = -1f, bool newMeeting = false)
     {
         SetPhase(Phase.FaceOff);
         Movement.Stop();
@@ -566,6 +629,7 @@ public class BearFaceOffState : BearStateBehaviour
         standFor = 0f;
         lookAwayFor = 0f;
         departing = false;
+        laterDepart = false;
         closingIn = false;
         advancedLevel = 0;
         advanceUntil = -1f;
@@ -573,21 +637,26 @@ public class BearFaceOffState : BearStateBehaviour
         float sinceLast = Time.time - faceOffEndedAt;
         // 29.11: back from a chase (he ran, then turned to face it) - the same meeting goes on, not a second one.
         impatient = Mood == BearMoodLevel.Good && !testFirstMeetingOnly && !wrongStart && (releasedOnce || sinceLast <= secondMeetingMemory);
+        if (newMeeting && Mood == BearMoodLevel.Good && !wrongStart)
+            goodMeetings++;                                 // 07 p. 8 (30.11): every meeting counts
+        meetingNo = impatient ? Mathf.Max(2, goodMeetings) : Mathf.Max(1, goodMeetings);
+        standWarned = false;
+        warnIdleAt = -1f;
+        standWarnAt = Random.Range(standWarnAfter.x, standWarnAfter.y);
+        trialFull = trialTime;
+        maxRushes = -1;
+        rushesDone = 0;
         if (display != null)
             display.Begin();
 
         Knowledge.MarkNoticed("face-off - noticed at " + distance.ToString("F0") + " m");
         Log("NOTICED at " + distance.ToString("F0") + " m (" + why + ") - FACE-OFF");
 
-        // Second meeting (27.11): the lunge + sharp roar at once - the last warning.
+        // Meeting 2+ (07 p. 8; calm opening - 1.12): it looks at him / rears up like the first time - no lunge yet.
         if (impatient)
-        {
-            warned = true;
-            if (display != null)
-                display.WarnLunge(distance);
-            Log("SECOND MEETING (" + (releasedOnce ? "it let him go before - he is still on its land" : "the last face-off ended " + sinceLast.ToString("F0") + " s ago") + ") - patience over: " +
-                "lunge + sharp roar, no cover; only backing away saves him");
-        }
+            Log("MEETING " + meetingNo + " (" + (releasedOnce ? "it let him go before - he is still on its land" : "the last face-off ended " + sinceLast.ToString("F0") + " s ago") + ") - " +
+                "looks at him; the right retreat: slow backing within " + laterWindow.ToString("F0") + " s; he stands - the lunge (farther than " +
+                laterLungeDistance.ToString("F0") + " m it walks at him first) (07 p. 8)");
     }
 
     private void UpdateFaceOff(Vector3 player, float distance)
@@ -623,7 +692,8 @@ public class BearFaceOffState : BearStateBehaviour
         // 07 p. 2 (29.11 night): Good, first meeting - its own steps, decided
         // before the threat display (29.11: the branch waited for the
         // animations, he got from 16 to 29 m).
-        if (Mood == BearMoodLevel.Good && !impatient && !pressing && UpdateGoodFirst(act, player, distance))
+        // 07 p. 8 (30.11): meetings 2+ use the same steps after the right retreat (see-off, escort, short trial).
+        if (Mood == BearMoodLevel.Good && (!impatient || goodStep != GoodStep.Reading) && !pressing && UpdateGoodFirst(act, player, distance))
             return;
 
         // What the player sees (D-76). An action is never cut (25.11):
@@ -845,6 +915,7 @@ public class BearFaceOffState : BearStateBehaviour
             case GoodStep.Follow: UpdateFollow(act, player, distance); return true;
             case GoodStep.Trial: UpdateTrial(act, player, distance); return true;
             case GoodStep.Victory: UpdateVictory(player); return true;
+            case GoodStep.Escort: UpdateEscort(act, player, distance); return true;
         }
 
         // 07 p. 1c (29.11): far away he just stands - it does not stare from afar, it walks at him.
@@ -918,13 +989,14 @@ public class BearFaceOffState : BearStateBehaviour
     }
 
     // --- 2a. The right start: it only watches him go. ---
-    private void StartSeeOff(float startedAt)
+    private void StartSeeOff(float startedAt, string why = null)
     {
         goodStep = GoodStep.SeeOff;
+        answer = Answer.None;                               // stands and watches (after the escort too, 07 p. 8)
         hiddenTimer = 0f;
         standFor = 0f;
-        Log("RIGHT START - he backs away slowly " + Mathf.Max(0f, startedAt).ToString("F1") +
-            " s after the face-off began: it only watches him go (07 p. 2a)");
+        Log(why ?? ("RIGHT START - he backs away slowly " + Mathf.Max(0f, startedAt).ToString("F1") +
+            " s after the face-off began: it only watches him go (07 p. 2a)"));
     }
 
     private void UpdateSeeOff(PlayerAction act, Vector3 player, float distance)
@@ -941,7 +1013,12 @@ public class BearFaceOffState : BearStateBehaviour
                 return;
             hiddenTimer += Time.deltaTime;
             if (hiddenTimer >= hiddenTime)
-                FinishRelease("it watched him go - he is out of its sight (07 p. 2a)");
+            {
+                if (impatient)
+                    EndLaterMeeting("it watched him go - he is out of its sight");
+                else
+                    FinishRelease("it watched him go - he is out of its sight (07 p. 2a)");
+            }
             return;
         }
         hiddenTimer = 0f;
@@ -950,6 +1027,11 @@ public class BearFaceOffState : BearStateBehaviour
         if (ComesAtBear(distance))
         {
             ComesAtIt("he comes at the bear while it watches him go");
+            return;
+        }
+        if (impatient && distance >= releaseAt)
+        {
+            EndLaterMeeting("it watched him back away to " + distance.ToString("F0") + " m");
             return;
         }
 
@@ -965,12 +1047,110 @@ public class BearFaceOffState : BearStateBehaviour
         }
         standFor = 0f;
 
+        if (impatient)
+        {
+            LaterMistakes(act, distance, "while it watches him go");
+            return;
+        }
         if (act == PlayerAction.BacksAway && reaction.TimeInCurrent >= bluffAfterBacking)
             StartFollow("he spoiled it - backs away at normal speed (S), like the wrong start");
         else if (act == PlayerAction.RunsAway)
             ChaseWithMercy(goodMercy, "he runs while it watches him go (07 p. 5)", true, true);
         else if (act == PlayerAction.WalksAway && TurnedAwayLongEnough)
             ToStalk("he turned his back and walks off while it watched him go - stalks him (07 p. 4)");
+    }
+
+    // --- 07 p. 8 (30.11): meeting 2 / 3, the right retreat - it follows him a bit. ---
+    private void StartEscort(float meters, float distance)
+    {
+        goodStep = GoodStep.Escort;
+        answer = Answer.Follow;                             // walks: no standing threats
+        escortLeft = meters;
+        escortLastPlayer = Knowledge.Player != null ? Knowledge.Player.position : transform.position;
+        keepDistance = Mathf.Max(followDistance.x, distance);   // at his pace - it does not close in
+        standFor = 0f;
+        growlAt = Time.time + Random.Range(1f, 3f);
+        if (display != null)
+            display.Stop();
+        Log("meeting " + meetingNo + ": follows him " + meters.ToString("F0") + " m at his pace, ~" + keepDistance.ToString("F0") +
+            " m behind - growls, no rushes; then watches him go (07 p. 8)");
+    }
+
+    private void UpdateEscort(PlayerAction act, Vector3 player, float distance)
+    {
+        if (act == PlayerAction.Unknown)
+        {
+            LostWhileFollowing(player);
+            return;
+        }
+        hiddenTimer = 0f;
+        ownBlockedFor = 0f;
+
+        if (ComesAtBear(distance))
+        {
+            ComesAtIt("he comes at the bear while it follows him (meeting " + meetingNo + ")");
+            return;
+        }
+        if (LaterMistakes(act, distance, "while it follows him"))
+            return;
+        if (act == PlayerAction.Stands)
+        {
+            standFor += Time.deltaTime;
+            if (standFor >= trialStandPause)
+            {
+                ToReading("he stopped and stands " + trialStandPause.ToString("F0") + " s while it follows him (meeting " + meetingNo + ")");
+                return;
+            }
+        }
+        else
+            standFor = 0f;
+
+        // How far he has gone since it began to follow.
+        if (Knowledge.Player != null)
+        {
+            escortLeft -= FlatDistance(Knowledge.Player.position, escortLastPlayer);
+            escortLastPlayer = Knowledge.Player.position;
+        }
+        if (escortLeft <= 0f)
+        {
+            Movement.Stop();
+            Movement.SetSpeedMultiplier(1f);
+            StartSeeOff(0f, "meeting " + meetingNo + ": followed him far enough - stops and watches him go (07 p. 8)");
+            return;
+        }
+        if (Time.time >= growlAt && display != null && !display.IsBusy)
+        {
+            display.GrowlOnly();
+            growlAt = Time.time + Random.Range(4f, 7f);
+        }
+        KeepFollowing(player, distance);
+    }
+
+    // Meeting 2+ (07 p. 8): his wrong moves while it watches him go / follows him (true = handled).
+    private bool LaterMistakes(PlayerAction act, float distance, string where)
+    {
+        if (act == PlayerAction.RunsAway)
+        {
+            if (warned)
+                Attack("he ran " + where + " after its warning (meeting " + meetingNo + ", 07 p. 8)");
+            else
+                ChaseAfterMeeting("he runs " + where + " (meeting " + meetingNo + ", no warning yet - 07 p. 8 -> p. 5)");
+            return true;
+        }
+        if (act == PlayerAction.WalksAway && TurnedAwayLongEnough)
+        {
+            if (warned)
+                Attack("he turned his back and walked off " + where + " at " + distance.ToString("F0") + " m after its warning (meeting " + meetingNo + ", 07 p. 8)");
+            else
+                ToStalk("he turned his back and walks off " + where + " (meeting " + meetingNo + ", no warning yet - 07 p. 8 -> p. 4)");
+            return true;
+        }
+        if (act == PlayerAction.BacksAway && reaction.TimeInCurrent >= bluffAfterBacking)
+        {
+            GoodBluff("he backs away at normal speed (S) " + where + " (meeting " + meetingNo + ")");
+            return true;
+        }
+        return false;
     }
 
     // --- 2b. The wrong start: it follows him openly at his pace. ---
@@ -1054,7 +1234,7 @@ public class BearFaceOffState : BearStateBehaviour
         wrongStart = true;
         answer = Answer.Follow;
         if (trialLeft < 0f)
-            trialLeft = trialTime;
+            trialLeft = trialFull;
         trialLogAt = Time.time + 5f;
         standFor = 0f;
         lookAwayFor = 0f;
@@ -1105,8 +1285,8 @@ public class BearFaceOffState : BearStateBehaviour
         if (lookAwayFor >= lookAwayTime)
         {
             lookAwayFor = 0f;
-            trialLeft = trialTime;
-            Log("TRIAL: he looked away " + lookAwayTime.ToString("F1") + " s - a rush, the trial starts again (" + trialTime.ToString("F0") + " s)");
+            trialLeft = trialFull;
+            Log("TRIAL: he looked away " + lookAwayTime.ToString("F1") + " s - a rush, the trial starts again (" + trialFull.ToString("F0") + " s)");
             if (!rushing)
                 StartRush(player, distance);
             return;
@@ -1155,7 +1335,8 @@ public class BearFaceOffState : BearStateBehaviour
             StartVictory(distance);
             return;
         }
-        if (Time.time >= nextRushAt && distance <= keepDistance + 3f)  // far behind - it catches up first (29.11: a rush from 23 m)
+        if (Time.time >= nextRushAt && distance <= keepDistance + 3f &&   // far behind - it catches up first (29.11: a rush from 23 m)
+            (maxRushes < 0 || rushesDone < maxRushes))                   // the short trial (07 p. 8): at most maxRushes
         {
             StartRush(player, distance);
             return;
@@ -1166,6 +1347,7 @@ public class BearFaceOffState : BearStateBehaviour
     private void StartRush(Vector3 player, float distance)
     {
         rushing = true;
+        rushesDone++;
         rushSlammed = false;
         rushStoodFor = 0f;
         rushStart = Time.time;
@@ -1255,7 +1437,10 @@ public class BearFaceOffState : BearStateBehaviour
             return;
         if (display != null)
             display.Stop();
-        StartDepart();
+        if (impatient)
+            EndLaterMeeting("he won the short trial - after the gesture it stalks him from afar");
+        else
+            StartDepart();
     }
 
     private void StartDepart()
@@ -1279,10 +1464,9 @@ public class BearFaceOffState : BearStateBehaviour
     {
         letGo = true;
         releasedOnce = true;
-        rightRetreats++;
         float grace = Random.Range(graceTime.x, graceTime.y);
-        Log("LETS HIM GO: " + why + " - ignores him " + grace.ToString("F0") + " s, then patrols; the next meeting is the second " +
-            "(07 p. 2g, p. 8; right retreats so far: " + rightRetreats + ")");
+        Log("LETS HIM GO: " + why + " - ignores him " + grace.ToString("F0") + " s, then patrols; the next meeting will be meeting " +
+            (goodMeetings + 1) + " (07 p. 2g, p. 8)");
         Knowledge.Release("face-off - " + why, grace);
     }
 
@@ -1303,6 +1487,8 @@ public class BearFaceOffState : BearStateBehaviour
             Attack("bluff charge (" + why + "), but NO ROOM TO VEER OFF (walls on both sides) - attacks for real (07, 29.11)");
             return;
         }
+        if (impatient && stalk != null)                     // 07 p. 8 (30.11): after the bluff - stalking from afar
+            stalk.FarPhaseNext(farPhaseTime, Random.Range(farPhaseDistance.x, farPhaseDistance.y), "after meeting " + meetingNo + " (bluff charge)");
         ChaseWithMercy(1f, "BLUFF CHARGE - " + why + "; veers off at the last moment, then stalks (07 p. 2b)", true);
     }
 
@@ -1381,6 +1567,7 @@ public class BearFaceOffState : BearStateBehaviour
         SetPhase(Phase.Withdraw);
         unseenFor = 0f;
         departing = false;
+        laterDepart = false;
 
         if (cover == null || !cover.Find(player, out withdrawPoint))
         {
@@ -1404,6 +1591,11 @@ public class BearFaceOffState : BearStateBehaviour
         if (ComesAtBear(distance))
         {
             ComesAtIt("he comes at the bear while it withdraws");
+            return;
+        }
+        if (laterDepart)
+        {
+            UpdateLaterDepart();                            // 07 p. 8 (1.12)
             return;
         }
         if (!departing && reaction.Current == PlayerAction.RunsAway && Knowledge.IsSeeingPlayer)
@@ -1451,52 +1643,289 @@ public class BearFaceOffState : BearStateBehaviour
         }
     }
 
-    // Second meeting, Good (27.11): patience over. It opened with the lunge +
-    // sharp roar (StartFaceOff). Only backing away saves him: far enough ->
-    // it lets him go; stands impatientAttackAfter s after the lunge, turns
-    // his back and walks / runs off -> attack. Comes at it -> attack
-    // (ComesAtIt, warned). Hidden -> lets him go (HandleHidden).
+    // Meetings 2, 3, 4+, Good (07 p. 8; calm opening - 1.12). It opened like the
+    // first one (looks at him / rears up), no lunge yet. The right retreat -
+    // slow backing begun within laterWindow s of the face-off's start, held
+    // slowBackConfirm s - saves him (LaterRightRetreat); begun later - the
+    // short trial. S -> bluff charge -> stalking. He stands after the window:
+    // closer than laterLungeDistance - the lunge + sharp roar (the last
+    // warning); farther - it walks at him first. After the lunge he stands ->
+    // one more warning, then attack. Before the lunge (no warning yet, D-50):
+    // walks off -> stalking (p. 4), runs -> a chase with mercy (p. 5); after
+    // it -> attack. Comes at it -> ComesAtIt (p. 6). Hidden -> HandleHidden.
     private void FaceOffImpatient(PlayerAction act, float distance)
     {
         if (distance >= releaseAt)
         {
-            LetGoImpatient("he backed away to " + distance.ToString("F0") + " m");
+            StopClosingIn();
+            EndLaterMeeting("he backed away to " + distance.ToString("F0") + " m");
             return;
         }
 
         if (act == PlayerAction.RunsAway)
         {
-            Attack("he ran (second meeting)");
+            StopClosingIn();
+            if (warned)
+                Attack("he ran after its warning (meeting " + meetingNo + ")");
+            else
+                ChaseAfterMeeting("he runs before its warning (meeting " + meetingNo + ", 07 p. 8 -> p. 5)");
             return;
         }
 
         if (act == PlayerAction.WalksAway)
         {
             standSince = -1f;
+            if (!warned)
+            {
+                if (reaction.TimeInCurrent >= bluffConfirm)
+                {
+                    StopClosingIn();
+                    ToStalk("he turned his back and walks off before its warning (meeting " + meetingNo + ", 07 p. 8 -> p. 4)");
+                }
+                return;
+            }
             bool looksBack = hadRetreat ? !TurnedAwayLongEnough : reaction.TimeInCurrent < bluffConfirm;
             if (!looksBack)
-                Attack("he turned his back and walked off at " + distance.ToString("F0") + " m (second meeting)");
+                Attack("he turned his back and walked off at " + distance.ToString("F0") + " m after its warning (meeting " + meetingNo + ")");
             return;
         }
 
-        if (act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow)
+        if (act == PlayerAction.BacksAwaySlow)
         {
             standSince = -1f;
+            warnIdleAt = -1f;
+            if (reaction.TimeInCurrent < slowBackConfirm)
+                return;                                     // a tap is not a retreat yet
+            StopClosingIn();
+            float startedAt = PhaseTime - reaction.TimeInCurrent;
+            if (startedAt <= laterWindow)
+                LaterRightRetreat(startedAt, distance);
+            else
+            {
+                Log("LATE RETREAT, meeting " + meetingNo + " - slow backing only " + startedAt.ToString("F1") + " s after the face-off began (window " +
+                    laterWindow.ToString("F0") + " s)");
+                StartShortTrial();                          // 07 p. 8 (1.12): late -> the short trial, not a bluff
+            }
             return;
         }
 
-        // Stands (or a small step toward it): the clock runs.
+        if (act == PlayerAction.BacksAway)
+        {
+            standSince = -1f;
+            warnIdleAt = -1f;
+            if (reaction.TimeInCurrent >= bluffAfterBacking)
+            {
+                StopClosingIn();
+                GoodBluff("he backs away at normal speed (S) (meeting " + meetingNo + ")");
+            }
+            return;
+        }
+
+        // He stands (or a small step toward it). No warning yet: after the window -
+        // the lunge; far away it walks at him first (07 p. 8, 1.12; as p. 1c).
+        if (!warned)
+        {
+            if (PhaseTime < laterWindow)
+                return;                                     // the window: he may still back away
+            if (distance > laterLungeDistance)
+            {
+                CloseIn(Knowledge.EstimatePlayerPosition(3f), distance);
+                return;
+            }
+            StopClosingIn();
+            warned = true;
+            standSince = -1f;
+            standWarned = false;
+            if (display != null)
+                display.WarnLunge(distance);
+            Log("he stands after the window - LUNGE + sharp roar, the last warning (meeting " + meetingNo + ", " + distance.ToString("F0") + " m)");
+            return;
+        }
+
+        // After the lunge: one more warning, then attack.
         if (standSince < 0f)
             standSince = Time.time;
-        if (Time.time - standSince >= impatientAttackAfter)
-            Attack("he stood " + impatientAttackAfter.ToString("F0") + " s after the last warning (second meeting)");
+        if (!standWarned)
+        {
+            if (Time.time - standSince >= standWarnAt)
+            {
+                standWarned = true;
+                warnIdleAt = -1f;
+                if (display != null)
+                    display.Slam(distance);
+                Log("he stands " + standWarnAt.ToString("F1") + " s after the lunge - one more warning: paw slam + roar (meeting " + meetingNo + ", 07 p. 8)");
+            }
+            return;
+        }
+        if (warnIdleAt < 0f)
+            warnIdleAt = Time.time;                         // the warning has ended - the last seconds count from here
+        if (Time.time - warnIdleAt >= impatientAttackAfter)
+            Attack("he stood " + impatientAttackAfter.ToString("F0") + " s more after the last warning (meeting " + meetingNo + ")");
     }
 
-    private void LetGoImpatient(string why)
+    // Meeting 2+: it walked at him from afar (CloseIn) - stop it.
+    private void StopClosingIn()
     {
-        letGo = true;
-        Log("LETS HIM GO (second meeting): " + why + " - patrols");
-        Knowledge.Release("face-off, second meeting - " + why);
+        if (!closingIn)
+            return;
+        closingIn = false;
+        answer = Answer.None;
+        Movement.Stop();
+        Movement.SetSpeedMultiplier(1f);
+    }
+
+    // Meeting 2+ (07 p. 8 -> p. 5, 1.12): he runs before its warning - a chase with mercy, then stalking from afar.
+    private void ChaseAfterMeeting(string why)
+    {
+        if (stalk != null)
+            stalk.FarPhaseNext(farPhaseTime, Random.Range(farPhaseDistance.x, farPhaseDistance.y), "after meeting " + meetingNo + " (chase)");
+        ChaseWithMercy(goodMercy, why, true);
+    }
+
+    // 07 p. 8 (30.11): the right retreat - what it does by the meeting number.
+    private void LaterRightRetreat(float startedAt, float distance)
+    {
+        string head = "RIGHT RETREAT, meeting " + meetingNo + " - slow backing " + Mathf.Max(0f, startedAt).ToString("F1") + " s after the face-off began";
+        if (meetingNo >= shortTrialFrom)
+        {
+            Log(head);
+            StartShortTrial();
+            return;
+        }
+        bool third = meetingNo >= 3;
+        float chance = third ? followChance3 : followChance2;
+        Vector2 meters = third ? followMeters3 : followMeters2;
+        float roll = Random.value;
+        string odds = " (follows " + Mathf.RoundToInt(chance * 100f) + "%, rolled " + Mathf.RoundToInt(roll * 100f) + ")";
+        if (roll < chance)
+        {
+            Log(head + " - follows him" + odds);
+            StartEscort(Random.Range(meters.x, meters.y), distance);
+        }
+        else
+            StartSeeOff(startedAt, head + " - only watches him go" + odds);
+    }
+
+    // 07 p. 8 (30.11): meeting 4+, the right retreat - a short trial, the top for Good.
+    private void StartShortTrial()
+    {
+        trialFull = Random.Range(shortTrialTime.x, shortTrialTime.y);
+        trialLeft = trialFull;
+        maxRushes = shortTrialMaxRushes;
+        rushesDone = 0;
+        StartTrial("SHORT TRIAL, meeting " + meetingNo + " (07 p. 8) - at most " + shortTrialMaxRushes + " rushes");
+    }
+
+    // 07 p. 8 (30.11; 1.12): a meeting 2+ is over, he is alive - no patrol, no
+    // grace. He still watches it -> it walks away, looking back over its
+    // shoulder (StartLaterDepart); he does not -> stalking from afar at once.
+    private void EndLaterMeeting(string why)
+    {
+        if (Knowledge.IsSeeingPlayer && LooksAtBear() && SeenByHim())
+        {
+            StartLaterDepart(why);
+            return;
+        }
+        Log("MEETING " + meetingNo + " OVER: " + why);
+        EndLaterMeetingNow("he does not watch it");
+    }
+
+    private void EndLaterMeetingNow(string why)
+    {
+        if (stalk == null)
+        {
+            Knowledge.Release("meeting " + meetingNo + " over - " + why + " (no BearStalkState)");
+            return;
+        }
+        float keep = Random.Range(farPhaseDistance.x, farPhaseDistance.y);
+        Log("-> STALKS him from afar (>= " + keep.ToString("F0") + " m, " + farPhaseTime.ToString("F0") + " s), then a pattern - " + why + " (07 p. 8)");
+        stalk.FarPhaseNext(farPhaseTime, keep, "after meeting " + meetingNo);
+        ChangeState(BearState.Stalk);
+    }
+
+    // 07 p. 8 (1.12): side-on, a huff (the gesture), then it walks some way off from him.
+    private void StartLaterDepart(string why)
+    {
+        Vector3 player = Knowledge.EstimatePlayerPosition(3f);
+        SetPhase(Phase.Withdraw);
+        unseenFor = 0f;
+        departing = true;
+        laterDepart = true;
+        Vector3 away = Flat(transform.position - player);
+        if (away.sqrMagnitude < 0.01f)
+            away = -transform.forward;
+        away = Quaternion.Euler(0f, Random.Range(-60f, 60f), 0f) * away.normalized;   // some way off from him, not always the same
+        withdrawPoint = transform.position + away * departDistance;
+        if (NavMesh.SamplePosition(withdrawPoint, out NavMeshHit hit, 8f, NavMesh.AllAreas))
+            withdrawPoint = hit.position;
+        if (departToCover && cover != null && cover.FindAside(player, out Vector3 aside))
+            withdrawPoint = aside;                          // 1.12: to a cover aside, not straight back
+        Movement.SetSpeed(departSpeed);
+        Movement.MoveTo(withdrawPoint);
+        if (vision != null)
+            vision.ClearLookTarget();
+        glanceAt = Time.time + Random.Range(glanceEvery.x, glanceEvery.y);
+        glanceUntil = -1f;
+        Log("MEETING " + meetingNo + " OVER: " + why + " - he still watches it: walks away " + FlatDistance(transform.position, withdrawPoint).ToString("F0") +
+            " m, looks back over its shoulder every " + glanceEvery.x.ToString("F0") + "-" + glanceEvery.y.ToString("F0") + " s; he looks away -> stalks him (07 p. 8)");
+    }
+
+    private void UpdateLaterDepart()
+    {
+        Vector3 player = Knowledge.EstimatePlayerPosition(3f);
+        unseenFor = SeenByHim() ? 0f : unseenFor + Time.deltaTime;
+        // 1.12: by the distance only - stopped for the look back, the agent reported "arrived" at once.
+        bool arrived = FlatDistance(transform.position, withdrawPoint) <= 1.5f;
+        if (unseenFor >= 1f || arrived || PhaseTime >= departMaxTime)
+        {
+            Movement.SetSpeedMultiplier(1f);
+            if (vision != null)
+                vision.ClearLookTarget();
+            EndLaterMeetingNow(unseenFor >= 1f ? "walked out of his sight" : arrived ? "got to its place" : "walked away (time)");
+            return;
+        }
+
+        if (glanceUntil > 0f)                               // it looks back over its shoulder
+        {
+            if (vision != null)
+                vision.SetLookTarget(player + Vector3.up * 1.2f);
+            if (glanceStops)
+                Movement.FaceTowards(player, 60f);          // the head alone would not reach - turns the body a bit
+            if (Time.time < glanceUntil)
+                return;
+            glanceUntil = -1f;
+            if (vision != null)
+                vision.ClearLookTarget();
+            if (!Knowledge.IsSeeingPlayer || !LooksAtBear())
+            {
+                EndLaterMeetingNow("it looked back over its shoulder - he " + (Knowledge.IsSeeingPlayer ? "does not look at it" : "is out of its sight"));
+                return;
+            }
+            Log("looked back over its shoulder" + (glanceStops ? " (stopped, turned)" : " (on the move)") + " - he still watches it: walks on");
+            if (glanceStops)
+            {
+                Movement.SetSpeed(departSpeed);
+                Movement.MoveTo(withdrawPoint);
+            }
+            glanceAt = Time.time + Random.Range(glanceEvery.x, glanceEvery.y);
+            return;
+        }
+        if (Time.time >= glanceAt)
+        {
+            glanceUntil = Time.time + glanceTime;
+            Vector3 to = Flat(player - transform.position);   // 1.12: on the move if the head reaches
+            glanceStops = to.sqrMagnitude > 0.01f && Vector3.Angle(transform.forward, to) > glanceHeadOnlyAngle;
+            if (glanceStops)
+                Movement.Stop();
+        }
+    }
+
+    // Does HE see the bear now (camera + obstacles, PlayerSightOfBear)?
+    private bool SeenByHim()
+    {
+        if (playerSight == null && Knowledge.Player != null)
+            playerSight = Knowledge.Player.GetComponent<PlayerSightOfBear>();
+        return playerSight != null ? playerSight.VisibleShare > 0.1f : Knowledge.IsSeeingPlayer;
     }
 
     // Medium: a realistic bear - guards its territory.
@@ -1626,7 +2055,7 @@ public class BearFaceOffState : BearStateBehaviour
         {
             case BearMoodLevel.Good:
                 if (impatient)
-                    LetGoImpatient("he hid");
+                    EndLaterMeeting("he hid (07 p. 9 is not made yet)");
                 else
                     StartLeave("he hid (good mood)");
                 return;
@@ -1671,7 +2100,10 @@ public class BearFaceOffState : BearStateBehaviour
             case BearMoodLevel.Good:
                 if (impatient)
                 {
-                    Attack("he turned his back and went out of sight (second meeting)");
+                    if (warned)
+                        Attack("he turned his back and went out of sight after its warning (meeting " + meetingNo + ")");
+                    else
+                        ToStalk("he turned his back and went out of sight, no warning yet (meeting " + meetingNo + ", 07 p. 8 -> p. 4)");
                     return;
                 }
                 Log("he backed away, then turned away and went out of sight - the bear does not understand, stalks again");
@@ -1852,12 +2284,10 @@ public class BearFaceOffState : BearStateBehaviour
             return;
         }
 
+        if (impatient)
+            StopClosingIn();                                // meeting 2+ (1.12): it walked at him - stops for the warning
         if (phase != Phase.FaceOff)
-        {
-            StartFaceOff(DistanceToPlayer(), "the last warning while leaving");   // turns back to him (resets warned)
-            if (impatient)
-                return;                                     // a second meeting opens with the lunge itself (27.11)
-        }
+            StartFaceOff(DistanceToPlayer(), "the last warning while leaving");   // turns back to him (resets warned); meeting 2+ opens calm now (1.12)
 
         warned = true;
         approachFrom = -1f;     // he has to come closer again
@@ -2062,6 +2492,11 @@ public class BearFaceOffState : BearStateBehaviour
 
     private void ToStalk(string why)
     {
+        if (impatient && Mood == BearMoodLevel.Good)
+        {
+            EndLaterMeeting(why);                           // 07 p. 8 (30.11): after a meeting 2+ - from afar
+            return;
+        }
         if (stalk == null)
         {
             Knowledge.Release("face-off - " + why + " (no BearStalkState)");
@@ -2097,7 +2532,7 @@ public class BearFaceOffState : BearStateBehaviour
     //   Good:   he stands or walks off pretending goodLevel1After s -> 1;
     //           backing away brings it back to 0. Not backing and closer
     //           than goodLevel2Distance / goodLevel3Distance -> 2 / 3 (27.11).
-    //           Second meeting: backing - 1, anything else - 3.
+    //           Meetings 2+ (07 p. 8): 0 until the lunge (calm opening, 1.12); then 1; he still stands after the paw slam warning - 2.
     //   Medium: counts down to the attack: the first third of the time
     //           to hide - 1, the second - 2, the last - 3.
     //   Angry:  the same, until its charge.
@@ -2109,8 +2544,8 @@ public class BearFaceOffState : BearStateBehaviour
 
         bool backs = act == PlayerAction.BacksAway || act == PlayerAction.BacksAwaySlow;
 
-        if (impatient)                                      // second meeting (27.11)
-            return backs ? 1 : 3;
+        if (impatient)                                      // meetings 2+ (07 p. 8; calm opening - 1.12)
+            return !warned ? 0 : (backs || !standWarned ? 1 : 2);
 
         int level;
         if (pressing)                                       // no cover: up to the lunge, Good too

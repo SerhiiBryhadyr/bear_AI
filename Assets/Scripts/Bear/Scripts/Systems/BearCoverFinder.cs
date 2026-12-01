@@ -142,6 +142,71 @@ public class BearCoverFinder : MonoBehaviour
     }
 
     // The point and 4 around it (along and across the line to him), average.
+    // 07 p. 8 (1.12): a meeting 2+ is over and he watches it - it walks to a
+    // cover hidden from him, NOT CLOSER to him than the bear itself (aside, not
+    // straight back), the nearest to him (a little random). Find - untouched.
+    public bool FindAside(Vector3 player, out Vector3 best)
+    {
+        best = transform.position;
+        if (vision == null)
+            return false;
+
+        Vector3 away = Flat(transform.position - player);
+        if (away.sqrMagnitude < 0.01f)
+            away = transform.forward;
+        away.Normalize();
+        float own = FlatDistance(transform.position, player);
+
+        float bestScore = float.NegativeInfinity;
+        float bestHidden = 0f;
+        int checkedCount = 0, goodCount = 0;
+        NavMeshPath path = new NavMeshPath();
+
+        for (int r = 0; r < rings; r++)
+        {
+            float distance = Mathf.Lerp(minDistance, maxDistance, rings > 1 ? (float)r / (rings - 1) : 1f);
+            for (int d = 0; d < directions; d++)
+            {
+                float angle = Mathf.Lerp(-angleSpread, angleSpread, directions > 1 ? (float)d / (directions - 1) : 0.5f);
+                Vector3 candidate = transform.position + Quaternion.Euler(0f, angle, 0f) * away * distance;
+                if (!NavMesh.SamplePosition(candidate, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+                    continue;
+                candidate = hit.position;
+                float toPlayer = FlatDistance(candidate, player);
+                if (toPlayer < minFromPlayer || toPlayer < own - 0.5f)
+                    continue;                               // not closer to him than the bear is now
+                checkedCount++;
+
+                float hidden = 1f - VisibleFrontOn(candidate, player);
+                if (hidden < pointHidden)
+                    continue;
+                float area = AreaHidden(candidate, player, hidden);
+                if (area < areaHidden)
+                    continue;
+                if (!NavMesh.CalculatePath(transform.position, candidate, NavMesh.AllAreas, path) ||
+                    path.status != NavMeshPathStatus.PathComplete)
+                    continue;
+
+                goodCount++;
+                float score = -toPlayer + Random.Range(0f, 4f);   // the nearest to him, a little random
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    bestHidden = area;
+                    best = candidate;
+                }
+            }
+        }
+
+        bool found = goodCount > 0;
+        if (logSearch)
+            Debug.Log("[Cover] aside: " + (found
+                ? FlatDistance(best, transform.position).ToString("F0") + " m from the bear, " + FlatDistance(best, player).ToString("F0") +
+                  " m from him (the bear " + own.ToString("F0") + " m), area hidden " + Mathf.RoundToInt(bestHidden * 100f) + "% (" + goodCount + " good of " + checkedCount + ")"
+                : "NONE (" + checkedCount + " checked) - walks some way off"));
+        return found;
+    }
+
     private float AreaHidden(Vector3 point, Vector3 player, float centre)
     {
         Vector3 toPlayer = Flat(player - point).normalized;

@@ -226,6 +226,13 @@ public class BearThreatDisplay : MonoBehaviour
         lastAction = "paw";
     }
 
+    // 07 p. 8 (30.11): it walks after him - only a growl, no action (the walk is not cut).
+    public void GrowlOnly()
+    {
+        Growl();
+        Say("walks after him: growl");
+    }
+
     // 07 p. 2g (29.11): it lets him go - one of the endings, not the same twice.
     // Returns its name; "side" - the face-off turns the bear side-on.
     public string LetGoGesture(float distance)

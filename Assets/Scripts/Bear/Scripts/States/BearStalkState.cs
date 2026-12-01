@@ -82,6 +82,24 @@ public class BearStalkState : BearStateBehaviour
 {
     public override BearState Id => BearState.Stalk;
 
+    [Header("After a meeting 2+: the far phase (07 p. 8, 1.12) - off = as on 30.11")]
+    [Tooltip("The far limit only stops it coming closer: he came closer himself - it holds its place, does not walk back; it follows when he is past the limit again.")]
+    public bool farHoldNotRetreat = true;
+    [Tooltip("The chosen place is kept until it gets there (unless the place became open to him).")]
+    public bool farCommitToPlace = true;
+    [Tooltip("He does not see it and his line will pass closer than farDodgeLine m within farDodgeLookAhead s -> it steps aside.")]
+    public bool farDodge = true;
+    [Tooltip("He stands and does not see it: it stays where it is - no long trips along the far ring, no peeks (test 1.12: it walked to a place 60 m off through his view).")]
+    public bool farStayWhileHeStands = true;
+    public float farDodgeLine = 10f;
+    public float farDodgeLookAhead = 3f;
+    [Tooltip("It steps aside this far from his line (m, random).")]
+    public Vector2 farDodgeClear = new Vector2(15f, 20f);
+    [Tooltip("Steps aside at a walk if he is farther than this (m), else at a trot.")]
+    public float farDodgeWalkIfFarther = 20f;
+    public float farDodgeWalkSpeed = 1.8f;
+    public float farDodgeTrotSpeed = 4f;
+
     [Header("Hiding place (D-35)")]
     [Tooltip("Random points are taken in a ring around the player, from minDistance to searchRadius (m).")]
     public float minDistance = 12f;
@@ -323,6 +341,19 @@ public class BearStalkState : BearStateBehaviour
     private float hideReadUntil = -1f;      // in cover: reads him until then
     private float peekStart;                // 29.11: the peek must not hang
     private float stillFor;                 // 07 p. 1d: it sees him stand still this long (s)
+    private float farUntil = -999f;         // 07 p. 8 (30.11): after a meeting 2+ it keeps far until then
+    private float farMin;
+    private float farGrantedAt = -999f;     // when the far phase began (it governs the pause after that meeting)
+    private bool farDodging;                // far phase: stepping aside from his line (1.12)
+    private Vector3 farDodgeTarget;
+    private float farDodgeUntil;
+    private bool farHolding;                // far phase: after the step aside - stands until he is past the limit
+    private PlayerSightOfBear farPlayerSight;
+    private bool farStaying;                // far phase: he stands - it stays (log once)
+    private float pendingFarSeconds = -1f;  // FarPhaseNext -> the next OnEnable
+    private float pendingFarMin;
+    private float pendingFarAt = -999f;
+    private string pendingFarWhy = "";
 
     // ---------------------------------------------------------------
     // Setup / cleanup.
@@ -350,13 +381,28 @@ public class BearStalkState : BearStateBehaviour
         Debug.Log("[Stalk] patterns wait " + seconds.ToString("F0") + " s (" + reason + ")");
     }
 
+    // 07 p. 8 (30.11): a meeting 2+ is over and he is alive. The face-off asks
+    // (directly or after a bluff charge): the next stalking keeps at least
+    // keepAtLeast m from him for "seconds" s, and the patterns wait as long -
+    // set, not added (the chase's 60 s after a bluff do not count here).
+    public void FarPhaseNext(float seconds, float keepAtLeast, string reason)
+    {
+        pendingFarSeconds = seconds;
+        pendingFarMin = keepAtLeast;
+        pendingFarAt = Time.time;
+        pendingFarWhy = reason;
+        encounterHandoffAt = Time.time;     // it comes from a meeting: no "first sight - into cover"
+    }
+
     private void OnEnable()
     {
         Knowledge.SetLoseContactTime(stalkLoseContactTime);
         Movement.SetSneak(true);      // crouched walk while stalking (BearAnimator, 14.11)
         // 29.11: it came here already believing he sees it (after fleeing he walked up and
         // stared 20 s) - that counts as "spotted" at once, not only a new look.
-        knownNoticedCount = Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer ? Knowledge.NoticedCount - 1 : Knowledge.NoticedCount;
+        // 07 p. 8 (1.12): after a meeting 2+ the old "noticed" does not count - only a new one (test 30.11: 8 meetings in a row).
+        bool afterMeeting = pendingFarSeconds > 0f && Time.time - pendingFarAt < 30f;
+        knownNoticedCount = !afterMeeting && Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer ? Knowledge.NoticedCount - 1 : Knowledge.NoticedCount;
         hasTarget = false;
         arrived = false;
         lagging = false;
@@ -390,6 +436,21 @@ public class BearStalkState : BearStateBehaviour
                       FlatDistance(transform.position, firstCover).ToString("F0") + " m (D-83)" +
                       (delay > 0f ? ", after " + delay.ToString("F0") + " s standing (07 p. 1)" : ", at once"));
         }
+
+        // 07 p. 8 (30.11): after a meeting 2+ - from afar first; the patterns wait as long.
+        if (pendingFarSeconds > 0f && Time.time - pendingFarAt < 30f)
+        {
+            farUntil = Time.time + pendingFarSeconds;
+            farMin = pendingFarMin;
+            farGrantedAt = Time.time;
+            patternPauseUntil = Time.time + pendingFarSeconds;
+            Debug.Log("[Stalk] " + pendingFarWhy + ": keeps far (>= " + farMin.ToString("F0") + " m) for " +
+                      pendingFarSeconds.ToString("F0") + " s, patterns wait as long (07 p. 8)");
+        }
+        pendingFarSeconds = -1f;
+        farDodging = false;
+        farHolding = false;
+        farStaying = false;
 
         tickTimer = 0f;
         lastTickBear = transform.position;
@@ -455,6 +516,18 @@ public class BearStalkState : BearStateBehaviour
             return;
         }
 
+        // 07 p. 8 (1.12): the far phase - he walks at it unseen -> it steps aside (off / not the far phase -> as before).
+        if (Time.time < farUntil && farDodge)
+        {
+            if (UpdateFarDodge(player, distance))
+                return;
+        }
+        else if (farDodging || farHolding)
+        {
+            farDodging = false;
+            farHolding = false;
+        }
+
         if (phase == Phase.Read)
         {
             UpdateRead(player);
@@ -475,7 +548,29 @@ public class BearStalkState : BearStateBehaviour
             return;
         }
 
-        if (phase != Phase.Peek && Knowledge.TimeSinceContact >= noContactPeekTime &&
+        // 07 p. 8 (1.12): the far phase - he stands: no peeks; he does not see it -
+        // it stays where it is (no long trips) and keeps him in mind while it waits
+        // (test 1.12: a peek on a flicker of his look, then lost after 15 s).
+        // Off / not the far phase -> as before.
+        bool farStill = Time.time < farUntil && farStayWhileHeStands && Flat(Knowledge.LastKnownVelocity).magnitude < 0.5f;
+        if (farStill && phase != Phase.Peek && !SeenByPlayer())
+        {
+            if (!farStaying)
+            {
+                Debug.Log("[Stalk] FAR: he stands - it stays where it is, no trips, no peeks, keeps him in mind (07 p. 8)");
+                Knowledge.SetLoseContactTime(Mathf.Max(stalkLoseContactTime, farUntil - Time.time + 10f));
+            }
+            farStaying = true;
+            StandAndFace(player);
+            return;
+        }
+        if (farStaying)
+        {
+            farStaying = false;
+            Knowledge.SetLoseContactTime(stalkLoseContactTime);
+        }
+
+        if (!farStill && phase != Phase.Peek && Knowledge.TimeSinceContact >= noContactPeekTime &&   // farStill - 1.12, the far phase only
             Time.time - lastPeekTime >= peekInterval)
             StartPeek(player);
 
@@ -747,7 +842,10 @@ public class BearStalkState : BearStateBehaviour
         if (Knowledge.BelievesNoticed || Knowledge.TimeSinceSeen > PatternFreshSight)
             return false;
 
-        if (rearPursuit != null && rearPursuit.TimeSinceEnded < patternCooldown)
+        // 07 p. 8 (30.11): a meeting 2+ that came out of a pattern - its far phase
+        // (patterns wait as long) governs the pause, not the pause between patterns.
+        bool farAfterPattern = rearPursuit != null && farGrantedAt >= Time.time - rearPursuit.TimeSinceEnded;
+        if (rearPursuit != null && rearPursuit.TimeSinceEnded < patternCooldown && !farAfterPattern)
             return false;                                   // pause between patterns
 
         if (Time.time < patternPauseUntil)
@@ -922,6 +1020,13 @@ public class BearStalkState : BearStateBehaviour
 
         bool needCheck = hasTarget && checkTimer <= 0f;
         bool needPick = !hasTarget || repickTimer <= 0f;
+        if (needPick && hasTarget && Time.time < farUntil)  // 07 p. 8 (1.12): the far phase
+        {
+            if (farCommitToPlace && !arrived)
+                needPick = false;                           // the place is kept until it gets there (a bad place - the check below)
+            else if (farHoldNotRetreat && arrived && distance < farMin)
+                needPick = false;                           // he came closer himself - it holds its place
+        }
 
         if (needCheck || needPick)
         {
@@ -1056,6 +1161,8 @@ public class BearStalkState : BearStateBehaviour
         float minD = minDistance * scale;
         if (Knowledge.BelievesNoticed)
             minD = Mathf.Max(minD, spottedMinDistance);
+        if (Time.time < farUntil)                           // 07 p. 8 (30.11): after a meeting 2+ - from afar;
+            minD = Mathf.Max(minD, farHoldNotRetreat ? Mathf.Min(farMin, bearDistance) : farMin);   // 1.12: not closer than now
         float maxD = Mathf.Max(minD + 5f, searchRadius * scale);
 
         // The player turned (8.11): "own side" is left / right of HIS ROUTE,
@@ -1318,6 +1425,8 @@ public class BearStalkState : BearStateBehaviour
         float minD = minDistance * scale;
         if (Knowledge.BelievesNoticed)
             minD = Mathf.Max(minD, spottedMinDistance);
+        if (Time.time < farUntil && !farHoldNotRetreat)
+            minD = Mathf.Max(minD, farMin);                 // 07 p. 8 (30.11); 1.12: with the hold he came closer - no reason to leave
 
         if (distance < minD - 2f || distance > searchRadius * scale + 15f)
             return false;
@@ -1517,6 +1626,98 @@ public class BearStalkState : BearStateBehaviour
     // ---------------------------------------------------------------
     // Small helpers.
     // ---------------------------------------------------------------
+    // ---------------------------------------------------------------
+    // 07 p. 8 (1.12): the far phase - he does not see it and his line will
+    // pass closer than farDodgeLine m -> it steps aside from his line
+    // (farDodgeClear m), then stands until he is past the far limit. Walls on
+    // both sides -> it freezes. True = it handles the bear this frame.
+    // ---------------------------------------------------------------
+    private bool UpdateFarDodge(Vector3 player, float distance)
+    {
+        if (farDodging)
+        {
+            if (FlatDistance(transform.position, farDodgeTarget) <= arriveDistance || Time.time >= farDodgeUntil)
+            {
+                farDodging = false;
+                farHolding = true;
+                Movement.Stop();
+                Debug.Log("[Stalk] FAR: stepped aside - stands until he is " + farMin.ToString("F0") + " m away (07 p. 8)");
+            }
+            return true;
+        }
+
+        if (farHolding && distance >= farMin)
+        {
+            farHolding = false;
+            hasTarget = false;                              // a new place from here
+            Debug.Log("[Stalk] FAR: he is " + distance.ToString("F0") + " m away - stalks on (07 p. 8)");
+            return false;
+        }
+
+        Vector3 velocity = Flat(Knowledge.LastKnownVelocity);
+        if (velocity.magnitude < 0.5f || SeenByPlayer())
+        {
+            if (farHolding)
+                StandAndFace(player);
+            return farHolding;                              // he sees it - the usual rules (spotted, face-off)
+        }
+
+        // Where his line passes the bear in the next farDodgeLookAhead s.
+        Vector3 dir = velocity.normalized;
+        Vector3 rel = Flat(transform.position - player);
+        float ahead = Vector3.Dot(rel, dir);
+        float reach = velocity.magnitude * farDodgeLookAhead;
+        float passBy = (rel - dir * Mathf.Clamp(ahead, 0f, reach)).magnitude;
+        if (ahead <= 0f || ahead > reach + farDodgeLine || passBy >= farDodgeLine)
+        {
+            if (farHolding)
+                StandAndFace(player);
+            return farHolding;
+        }
+
+        // Aside from his line: first the side it is on, then the other one.
+        Vector3 perp = Vector3.Cross(Vector3.up, dir);
+        float onSide = Vector3.Dot(rel, perp);
+        float clear = Random.Range(farDodgeClear.x, farDodgeClear.y);
+        NavMeshPath path = new NavMeshPath();
+        for (int i = 0; i < 2; i++)
+        {
+            float sign = (onSide >= 0f ? 1f : -1f) * (i == 0 ? 1f : -1f);
+            float move = clear - onSide * sign;             // from where it stands to "clear" m off his line on that side
+            Vector3 point = transform.position + perp * sign * Mathf.Max(3f, move);
+            if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 3f, NavMesh.AllAreas) ||
+                !NavMesh.CalculatePath(transform.position, hit.position, NavMesh.AllAreas, path) ||
+                path.status != NavMeshPathStatus.PathComplete)
+                continue;
+
+            farDodging = true;
+            farHolding = false;
+            farDodgeTarget = hit.position;
+            farDodgeUntil = Time.time + 8f;
+            bool walk = distance > farDodgeWalkIfFarther;
+            Movement.SetSpeed(walk ? farDodgeWalkSpeed : farDodgeTrotSpeed);
+            Movement.MoveTo(farDodgeTarget);
+            Debug.Log("[Stalk] FAR: he walks at it unseen (his line passes " + passBy.ToString("F0") + " m from it, " + distance.ToString("F0") +
+                      " m away) - steps aside " + FlatDistance(transform.position, farDodgeTarget).ToString("F0") + " m " + (walk ? "at a walk" : "at a trot") +
+                      ", " + clear.ToString("F0") + " m off his line (07 p. 8)");
+            return true;
+        }
+
+        if (!farHolding)
+            Debug.Log("[Stalk] FAR: he walks at it unseen - no room aside on either side: FREEZES (07 p. 8)");
+        farHolding = true;
+        Movement.Stop();
+        return true;
+    }
+
+    // Does HE see the bear now (camera + obstacles)?
+    private bool SeenByPlayer()
+    {
+        if (farPlayerSight == null && Knowledge.Player != null)
+            farPlayerSight = Knowledge.Player.GetComponent<PlayerSightOfBear>();
+        return farPlayerSight != null ? farPlayerSight.VisibleShare > 0.1f : Knowledge.IsSeeingPlayer;
+    }
+
     private void StandAndFace(Vector3 player)
     {
         Movement.Stop();
@@ -1792,7 +1993,7 @@ public class BearStalkState : BearStateBehaviour
             : "no (" + (float.IsInfinity(unseen) ? "never" : unseen.ToString("F1") + " s") + ")";
 
         Debug.Log("[StalkTick] t=" + Time.time.ToString("F1") + " " + phase +
-                  (lagging ? " LAGGING" : "") + (Time.time < pursuitUntil ? " PURSUIT" : "") +
+                  (lagging ? " LAGGING" : "") + (Time.time < pursuitUntil ? " PURSUIT" : "") + (Time.time < farUntil ? " FAR" : "") +
                   " | " + fromPlayer.magnitude.ToString("F0") + " m from the player, " + SideName(SideOf(fromPlayer)) +
                   " of his route (" + angle.ToString("F0") + " deg), own side " + SideName(side) +
                   " | open to him " + Pct(open) + (inView ? ", IN his view" : "") +

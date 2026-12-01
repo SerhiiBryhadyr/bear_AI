@@ -463,6 +463,7 @@ MonoBehaviour:
   hideSpeedScale: {x: 0.85, y: 1.15}
   hideWalkIfCloser: 12
   coverReadTime: {x: 3, y: 5}
+  impatienceTime: 12
   goodFaceOffDistance: 35
   onShowMaxSpeed: 1.8
   onShowVisible: 0.3
@@ -719,7 +720,7 @@ MonoBehaviour:
   goodLevel1After: 3
   goodLevel2Distance: 10
   goodLevel3Distance: 6
-  secondMeetingMemory: 0
+  secondMeetingMemory: 120
   impatientAttackAfter: 3
   orientTime: 3
   slowBackConfirm: 1
@@ -743,7 +744,9 @@ MonoBehaviour:
   departSpeed: 1.8
   departMaxTime: 20
   graceTime: {x: 5, y: 10}
-  testFirstMeetingOnly: 0
+  closeInDistance: 20
+  closeInSpeed: 1.8
+  testFirstMeetingOnly: 1
   withdrawWalkSpeed: 2.2
   withdrawTrotSpeed: 3.5
   withdrawMaxTime: 12

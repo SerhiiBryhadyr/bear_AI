@@ -12,7 +12,8 @@ using UnityEngine.Rendering.Universal;
 //                               Sky_Night, Night_Volume і свій Global Volume.
 //                               Наявні файли не перезаписує.
 //   «День» / «Ніч»            — застосувати пресет до сцени (Cmd+S зберігає).
-//   «Записати поточне → …»    — забрати те, що зараз у сцені, у пресет.
+//   «Записати поточне → …»    — забрати те, що зараз у сцені, у пресет
+//                               (з підтвердженням, 1.12).
 // Меню: Tools → Lighting → День / Ніч.
 // Файли — Assets/Scripts/World/Lighting/Presets/.
 // =====================================================================
@@ -99,6 +100,13 @@ public class LightingSwitcherEditor : Editor
     static void CaptureToAsset(LightingSwitcher s, LightingPreset p)
     {
         if (p == null)
+            return;
+
+        // Підтвердження: випадковий клік не перезапише пресет (1.12)
+        string msg = "Записати поточну сцену в «" + p.name + "»?\nСтарі значення пресета зникнуть (повернути — лише з git).";
+        if (Application.isPlaying)
+            msg += "\n\nЗараз Play: запишеться те, що в сцені зараз; пресет після Stop лишиться.";
+        if (!EditorUtility.DisplayDialog("Перезаписати пресет?", msg, "Записати", "Скасувати"))
             return;
 
         Undo.RecordObject(p, "Capture lighting → " + p.name);

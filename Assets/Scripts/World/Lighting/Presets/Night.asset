@@ -12,13 +12,13 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f56b1ff3e5526447fb5b9a93679a92cd, type: 3}
   m_Name: Night
   m_EditorClassIdentifier: 
-  lightRotation: {x: 30, y: 326.31293, z: 0}
-  lightColor: {r: 0.627451, g: 0.7058824, b: 1, a: 1}
+  lightRotation: {x: 29.999998, y: 326.31293, z: 0}
+  lightColor: {r: 0.3987629, g: 0.5348893, b: 0.8207547, a: 1}
   lightIntensity: 0.5
   indirectMultiplier: 1
   shadowType: 2
   shadowStrength: 0.7
-  skybox: {fileID: 2100000, guid: 3122f6fe68f8a4aa197c9df7b92f090b, type: 2}
+  skybox: {fileID: 2100000, guid: 5ef1cd4c9f736485b8acb7568dae1e51, type: 2}
   ambientMode: 1
   ambientIntensity: 1
   ambientSky: {r: 0.105882354, g: 0.16470589, b: 0.2901961, a: 1}
@@ -26,9 +26,9 @@ MonoBehaviour:
   ambientGround: {r: 0.019607844, g: 0.03137255, b: 0.050980393, a: 1}
   reflectionIntensity: 0.5
   fog: 1
-  fogColor: {r: 0.101960786, g: 0.13725491, b: 0.2, a: 1}
+  fogColor: {r: 0.11764706, g: 0.15686275, b: 0.21176471, a: 0.78039217}
   fogMode: 3
-  fogDensity: 0.01
+  fogDensity: 0.005
   fogStart: 0
   fogEnd: 300
   volumeProfile: {fileID: 11400000, guid: a1d62d143b58b4818854b236d718d7bd, type: 2}

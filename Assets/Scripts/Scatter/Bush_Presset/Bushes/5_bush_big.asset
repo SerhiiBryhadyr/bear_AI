@@ -19,8 +19,8 @@ MonoBehaviour:
     footprintRadius: 1
     scaleRange: {x: 0.78, y: 1.21}
     alignToSlope: 0.5
-    sinkDepth: 0.32
-    maxBury: 0.55
+    sinkDepth: 0.8
+    maxBury: 1.25
     maxSlope: 35
   density: 2
   treeClearance: 1.2

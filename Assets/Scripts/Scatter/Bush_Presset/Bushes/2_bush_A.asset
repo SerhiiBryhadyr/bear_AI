@@ -17,17 +17,18 @@ MonoBehaviour:
     weight: 1
     fitMode: 0
     footprintRadius: 1
-    scaleRange: {x: 1.37, y: 2.36}
+    scaleRange: {x: 2.37, y: 4.59}
     alignToSlope: 0.5
-    sinkDepth: 0.78
-    maxBury: 0.99
+    sinkDepth: 1.65
+    maxBury: 2.25
     maxSlope: 35
-  density: 2
+  density: 0.2
   treeClearance: 1.2
   avoidColliders: 1
   obstacleLayers:
     serializedVersion: 2
     m_Bits: 4294967295
+  avoidOtherZones: 1
   avoidPathLayer: 0
   pathLayer: {fileID: 0}
   pathThreshold: 0.3

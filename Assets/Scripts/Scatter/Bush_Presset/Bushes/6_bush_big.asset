@@ -22,7 +22,7 @@ MonoBehaviour:
     sinkDepth: 0.77
     maxBury: 1.1
     maxSlope: 35
-  density: 0.55
+  density: 0.79
   treeClearance: 1.2
   avoidColliders: 1
   obstacleLayers:

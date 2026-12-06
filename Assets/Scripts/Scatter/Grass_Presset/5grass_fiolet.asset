@@ -15,11 +15,11 @@ MonoBehaviour:
   items:
   - prefab: {fileID: 8267427934229748759, guid: cce04f533c148314abf74aff71206ec7, type: 3}
     weight: 1
-    sizeFromPreset: 0
-    scaleRange: {x: 0.15, y: 0.53}
+    sizeFromPreset: 1
+    scaleRange: {x: 0.54, y: 0.92}
     maxSlope: 40
     clumped: 0
-  density: 1
+  density: 1.67
   patchiness: 0.5
   patchSize: 8
   clumpSize: 4
@@ -27,4 +27,8 @@ MonoBehaviour:
   avoidPathLayer: 0
   pathLayer: {fileID: 0}
   pathThreshold: 0.3
+  avoidObjects: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
   maxPerCell: 8

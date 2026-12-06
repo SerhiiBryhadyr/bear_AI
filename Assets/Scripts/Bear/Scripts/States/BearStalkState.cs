@@ -99,6 +99,74 @@ public class BearStalkState : BearStateBehaviour
     public float farDodgeWalkIfFarther = 20f;
     public float farDodgeWalkSpeed = 1.8f;
     public float farDodgeTrotSpeed = 4f;
+    [Tooltip("5.12 (D-94): 'he stands' only while it SEES him stand; unseen -> it follows from afar (bug 2.12: 'stands' by his old speed, it stood 16-20 s and lost him). Off - as on 1.12.")]
+    public bool farStillOnlyWhileSeen = true;
+
+    [Header("Stalking priorities (07, 5.12, D-94) - not losing him comes first; off = as before 5.12")]
+    [Tooltip("07 p. 1: in cover it reads him only while it sees him; does not see him -> stalks at once (test 5.12: 4-5 s blind while he walked / ran off).")]
+    public bool readOnlyWhileSeen = true;
+    [Tooltip("07 'cover': first cover closer than hideWalkIfCloser - a walk only while he may see it; he walks away and does not see it -> a trot (test 5.12: 12 s at a walk to cover 13 m off, never got there, 17 -> 58 m).")]
+    public bool trotWhenHeLeaves = true;
+    [Tooltip("No sight and no sound for noContactPeekTime s and he was moving (or it fell behind, or the far phase) -> no peek from the spot: it goes after him along the NavMesh to where he probably is and looks on the way (test 5.12: 11 peeks from 60-90 m, found him twice, 4 losses).")]
+    public bool followInsteadOfPeek = true;
+    [Tooltip("Following: where he probably is = his last velocity for up to this long (s). The old peek - maxPredictionTime (6 s).")]
+    public float followPredictionTime = 15f;
+    [Tooltip("Following: it stops this far (m) from where he probably is and looks there; far phase - at least its far limit.")]
+    public float followNearDistance = 25f;
+    [Tooltip("Following: he stood when last seen -> it assumes he walks on along his route at this share of assumedPlayerSpeed (he may stand or walk).")]
+    [Range(0f, 1f)] public float followStandingGuess = 0.5f;
+    [Tooltip("While it follows him, he is lost only after this long without sight and sound (s). Stalking otherwise - stalkLoseContactTime.")]
+    public float followLoseContactTime = 25f;
+    [Tooltip("Fallen behind: a place from which it sees him gets laggingSeeBonus; a place whose NavMesh path is longer than the straight line x pathRatioLimit is out (fence, ravine - test 5.12, the sawmill fence).")]
+    public bool laggingSeeAndPath = true;
+    public float laggingSeeBonus = 2f;
+    public float pathRatioLimit = 1.6f;
+    [Tooltip("07 p. 4 (5.12): after a face-off the old 'noticed' does not count - only a new one (test 5.12: meeting 2 at 0 s, 25 m). Off - as on 29.11.")]
+    public bool ignoreOldNoticeAfterFaceOff = true;
+
+    [Header("Search with the eyes (07, 6.12, D-97) - off = as on 5.12 (follow / peek)")]
+    [Tooltip("No sight and no sound for sureTime s -> it decides at once, with rays, how to see him again (step aside -> hind legs -> head out of the bush) or catches up when he is probably far. Never stands blind. Needs BearLookout (added in Play if missing).")]
+    public bool searchLadder = true;
+    [Tooltip("Saw / heard him this recently (s) -> it knows where he is: the usual stalking.")]
+    public float sureTime = 2f;
+    [Tooltip("He is probably this close (m) -> it does not worry: waits up to closePatience, then only a step aside.")]
+    public float closeBand = 10f;
+    public float closePatience = 4f;
+    [Tooltip("He is probably farther than this (m) -> catch up (runs along its side of his route, near the bushes).")]
+    public float farBand = 50f;
+    [Tooltip("Catching up: this close (m) -> hides again (the far phase - not closer than its limit).")]
+    public float hideAgainAt = 30f;
+    [Tooltip("Farther than this (m) -> straight to him, open ground too.")]
+    public float directRunBand = 80f;
+    [Tooltip("Catching up: the point beside his route, this far (m) from it.")]
+    public float catchSideOffset = 12f;
+    [Tooltip("Between look tries (s, random - no steady rhythm).")]
+    public Vector2 lookGap = new Vector2(1f, 3f);
+    [Tooltip("At the look point it looks this long (s) before it gives up.")]
+    public float lookHoldTime = 2f;
+    [Tooltip("Hurried: blind longer than this (s) or he is probably farther than hurryBand -> a step aside is a jump at hurrySpeed. Otherwise a careful walk (onShowMaxSpeed). When bushes slow the bear (D-45) - check this speed.")]
+    public float hurryAfter = 4f;
+    public float hurryBand = 25f;
+    public float hurrySpeed = 5f;
+    [Tooltip("Rear up to look over a bush (BearThreatAnimator HindUp, ~6 s) - only when there is no step aside and the ray goes over the bush.")]
+    public bool allowRearUp = true;
+    [Tooltip("Head out of the bush - the last resort.")]
+    public bool allowHeadOut = true;
+
+    [Header("Search with the eyes - fixes 6.12 (test 6.12) - off = as approved on 6.12")]
+    [Tooltip("07 p. 4: the old 'noticed' does not count after ANY way out of a face-off (BearFaceOffState.TimeSinceEnded). Test 6.12: 'turned and walks off' went to stalking past PausePatterns -> meeting 2 at 0 s, 22 m.")]
+    public bool oldNoticeAnyFaceOffExit = true;
+    [Tooltip("07 (6.12): where he probably is - his last seen speed for the first guessKeepSpeedTime s, then a walk (assumedPlayerSpeed) along his last movement, at most guessMaxDistance, on the NavMesh. Off - 'stood -> 2 m/s, ran -> 8 m/s for 15 s' (test 6.12: 32 m instead of 44-69; 120 m off the NavMesh).")]
+    public bool walkingGuess = true;
+    public float guessKeepSpeedTime = 3f;
+    public float guessMaxDistance = 60f;
+    [Tooltip("07 p. 7 (6.12): two failed looks in a row -> he probably stopped or hid: trots to where it last saw him and looks from there. Not in the far phase (p. 9 - later).")]
+    public bool checkLastSeen = true;
+    public int checkAfterFailedLooks = 2;
+    [Tooltip("p. 7: it stops this far (m) from where it last saw him and looks around.")]
+    public float checkStopDistance = 5f;
+    [Tooltip("p. 7: it looks around there this long (s).")]
+    public float checkLookTime = 2.5f;
 
     [Header("Hiding place (D-35)")]
     [Tooltip("Random points are taken in a ring around the player, from minDistance to searchRadius (m).")]
@@ -243,7 +311,7 @@ public class BearStalkState : BearStateBehaviour
     public bool logTick = true;
     public float tickInterval = 1f;
 
-    private enum Phase { Walk, Pause, Freeze, Read, Peek, UnderGaze }
+    private enum Phase { Walk, Pause, Freeze, Read, Peek, UnderGaze, Follow, Look, Rear, Catch, Check }
 
     // Out of the player's view an open place is still risky: he may turn
     // (canon D-35: a bear right behind is caught by the first look back).
@@ -355,6 +423,42 @@ public class BearStalkState : BearStateBehaviour
     private float pendingFarAt = -999f;
     private string pendingFarWhy = "";
 
+    // 07 'stalking: priorities' (5.12, D-94)
+    private const string FaceOffHandoff = "after the face-off";   // BearFaceOffState.ToStalk hands over with this reason
+    private bool handoffFromFaceOff;        // the last PausePatterns came from a face-off
+    private bool following;                 // no contact - it goes after him (instead of peeking)
+    private Vector3 followGuess;            // where it thinks he is now
+    private float followRepathAt;
+    private bool followLooking;             // near the guess - stands and looks
+    private NavMeshPath pathBuffer;         // path length check for places when fallen behind
+
+    // 07 'searches with its eyes' (6.12, D-97)
+    private BearLookout lookout;
+    private BearThreatAnimator threatAnim;
+    private bool searching;                 // not sure where he is
+    private bool catching;                  // he is probably far - catching up
+    private bool looking;                   // a look (step aside / hind legs / head out) runs
+    private BearLookout.Plan lookPlan;
+    private float lookStart;
+    private float lookHoldUntil = -1f;
+    private float lookSpeed;
+    private float nextLookAt;
+    private bool rearStarted;
+    private float rearAt;
+    private bool rearEyeLogged;
+    private float catchRepathAt;
+    private Vector3 catchGoal;
+    private BearLookout.Kind lastLookKind = BearLookout.Kind.None;
+
+    // fixes 6.12
+    private int failedLooks;                // failed tries in a row in this search (p. 7 after checkAfterFailedLooks)
+    private bool checkingLastSeen;          // p. 7 - going to where it last saw him
+    private Vector3 checkPoint;
+    private float checkLookUntil = -1f;
+    private float checkStart;
+    private Vector3 checkedPoint = new Vector3(1e6f, 0f, 1e6f);   // the last-seen place already checked
+    private float rearMaxEye;               // hind legs: the highest eyes during the rear
+
     // ---------------------------------------------------------------
     // Setup / cleanup.
     // ---------------------------------------------------------------
@@ -378,6 +482,7 @@ public class BearStalkState : BearStateBehaviour
     {
         patternPauseUntil = Mathf.Max(patternPauseUntil, Time.time + seconds);
         encounterHandoffAt = Time.time;     // called by an encounter right before it hands over
+        handoffFromFaceOff = reason == FaceOffHandoff;      // 5.12: from a face-off (not a close encounter / chase)
         Debug.Log("[Stalk] patterns wait " + seconds.ToString("F0") + " s (" + reason + ")");
     }
 
@@ -402,7 +507,24 @@ public class BearStalkState : BearStateBehaviour
         // stared 20 s) - that counts as "spotted" at once, not only a new look.
         // 07 p. 8 (1.12): after a meeting 2+ the old "noticed" does not count - only a new one (test 30.11: 8 meetings in a row).
         bool afterMeeting = pendingFarSeconds > 0f && Time.time - pendingFarAt < 30f;
-        knownNoticedCount = !afterMeeting && Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer ? Knowledge.NoticedCount - 1 : Knowledge.NoticedCount;
+        // 07 p. 4 (5.12): after a face-off (the first meeting too) the old "noticed" does not count either
+        // (test 5.12: he turned and walked off -> stalking -> "spotted at 25 m" -> meeting 2 at 0 s).
+        bool afterFaceOff = ignoreOldNoticeAfterFaceOff && handoffFromFaceOff && Time.time - encounterHandoffAt < 0.5f;
+        // 6.12: any way out of a face-off (some go straight to Stalk, past PausePatterns).
+        if (ignoreOldNoticeAfterFaceOff && oldNoticeAnyFaceOffExit && faceOff != null && faceOff.TimeSinceEnded < 0.5f)
+            afterFaceOff = true;
+        if (afterFaceOff && Knowledge.BelievesNoticed)
+            Debug.Log("[Stalk] after the face-off: the old 'noticed' does not count - a new meeting only after a new one (07 p. 4, 5.12)");
+        handoffFromFaceOff = false;
+        knownNoticedCount = !afterMeeting && !afterFaceOff && Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer ? Knowledge.NoticedCount - 1 : Knowledge.NoticedCount;
+        following = false;
+        followLooking = false;
+        searching = false;                  // 6.12 (D-97)
+        catching = false;
+        looking = false;
+        nextLookAt = 0f;
+        failedLooks = 0;                    // fixes 6.12
+        checkingLastSeen = false;
         hasTarget = false;
         arrived = false;
         lagging = false;
@@ -491,6 +613,10 @@ public class BearStalkState : BearStateBehaviour
         if (Knowledge.IsSeeingPlayer)
             peekAttempts = 0;
 
+        // 5.12 (D-94): following him blind - sees or hears him again -> the usual hiding.
+        if (following && Knowledge.TimeSinceContact < noContactPeekTime)
+            StopFollow();
+
         Vector3 player = Knowledge.EstimatePlayerPosition(maxPredictionTime);
         float distance = FlatDistance(player, transform.position);
 
@@ -552,7 +678,8 @@ public class BearStalkState : BearStateBehaviour
         // it stays where it is (no long trips) and keeps him in mind while it waits
         // (test 1.12: a peek on a flicker of his look, then lost after 15 s).
         // Off / not the far phase -> as before.
-        bool farStill = Time.time < farUntil && farStayWhileHeStands && Flat(Knowledge.LastKnownVelocity).magnitude < 0.5f;
+        bool farStill = Time.time < farUntil && farStayWhileHeStands && Flat(Knowledge.LastKnownVelocity).magnitude < 0.5f &&
+                        (!farStillOnlyWhileSeen || Knowledge.IsSeeingPlayer);   // 5.12: it knows he stands only while it sees it
         if (farStill && phase != Phase.Peek && !SeenByPlayer())
         {
             if (!farStaying)
@@ -570,7 +697,22 @@ public class BearStalkState : BearStateBehaviour
             Knowledge.SetLoseContactTime(stalkLoseContactTime);
         }
 
-        if (!farStill && phase != Phase.Peek && Knowledge.TimeSinceContact >= noContactPeekTime &&   // farStill - 1.12, the far phase only
+        // 07 'stalking: how the bear searches with its eyes' (6.12, D-97): not sure where he is ->
+        // it decides at once how to see him again, or catches up. Off -> as on 5.12 (follow / peek).
+        if (searchLadder)
+        {
+            if (!farStill && UpdateSearch())
+                return;
+        }
+        // 07 'stalking: priorities' (5.12, D-94): he was moving / it fell behind / the far
+        // phase - no peek from the spot: it goes after him. Off / he stood -> the peek as before.
+        else if (!farStill && ShouldFollow())
+        {
+            UpdateFollow();
+            return;
+        }
+
+        if (!searchLadder && !farStill && phase != Phase.Peek && Knowledge.TimeSinceContact >= noContactPeekTime &&   // farStill - 1.12, the far phase only
             Time.time - lastPeekTime >= peekInterval)
             StartPeek(player);
 
@@ -997,6 +1139,577 @@ public class BearStalkState : BearStateBehaviour
     }
 
     // ---------------------------------------------------------------
+    // 07 'stalking: priorities' (5.12, D-94): not losing him comes first.
+    // No sight and no sound for noContactPeekTime s, and he was moving (or
+    // it fell behind, or the far phase) -> no peek from the spot (test
+    // 5.12: it stood and looked from 60-90 m - 11 peeks, found him twice,
+    // 4 losses): it goes after him along the NavMesh (the path finds the
+    // hole in a fence by itself) to where he probably is, looking there on
+    // the way. Near that place it stands and looks; the guess moves on with
+    // time, so it goes on when the guess is far enough again. Out of his
+    // sight - catching-up speed (a trot); contact again -> the usual hiding.
+    // ---------------------------------------------------------------
+    private bool ShouldFollow()
+    {
+        if (!followInsteadOfPeek || Knowledge.TimeSinceContact < noContactPeekTime)
+            return false;
+        if (following)
+            return true;
+
+        bool wasMoving = Flat(Knowledge.LastKnownVelocity).magnitude >= 1f;
+        return wasMoving || lagging || Time.time < farUntil;
+    }
+
+    // Where he probably is now: from the last sight (or a newer sound) along
+    // his last velocity, up to followPredictionTime. He stood when last seen ->
+    // along his route at followStandingGuess x assumedPlayerSpeed.
+    private Vector3 FollowGuess()
+    {
+        bool heardLast = Knowledge.LastContactSource == ContactSource.Sound;
+        Vector3 from = heardLast ? Knowledge.LastKnownPosition : Knowledge.LastSeenPosition;
+        float since = heardLast ? Knowledge.TimeSinceContact : Knowledge.TimeSinceSeen;
+        if (float.IsInfinity(since) || float.IsNaN(since))
+            since = 0f;
+        since = Mathf.Min(since, followPredictionTime);
+
+        if (walkingGuess)
+            return WalkingGuess(from, since);               // 6.12 (07, D-97)
+
+        Vector3 velocity = Flat(Knowledge.LastKnownVelocity);
+        if (velocity.magnitude < 1f)
+            velocity = route * (assumedPlayerSpeed * followStandingGuess);   // route zero -> stays where he was
+
+        Vector3 guess = from + velocity * since;
+        if (NavMesh.SamplePosition(guess, out NavMeshHit hit, 6f, NavMesh.AllAreas))
+            guess = hit.position;
+        return guess;
+    }
+
+    // 07 (6.12, D-97): for the first guessKeepSpeedTime s he goes on at the
+    // speed it last saw (stood - stands, ran - runs), then he walks
+    // (assumedPlayerSpeed) along his last movement; at most guessMaxDistance,
+    // and always on the NavMesh (test 6.12: 'stood -> 2 m/s' gave 32 m instead
+    // of 44-69; 'ran 8 m/s x 15 s' put the point 120 m away, off the NavMesh).
+    private Vector3 WalkingGuess(Vector3 from, float since)
+    {
+        Vector3 velocity = Flat(Knowledge.LastKnownVelocity);
+        Vector3 dir = velocity.magnitude >= 0.5f ? velocity.normalized : route;     // route zero -> he stays
+
+        float first = Mathf.Min(since, guessKeepSpeedTime);
+        float rest = Mathf.Max(0f, since - guessKeepSpeedTime);
+        Vector3 travel = velocity * first + dir * (assumedPlayerSpeed * rest);
+        if (travel.magnitude > guessMaxDistance)
+            travel = travel.normalized * guessMaxDistance;
+
+        // On the NavMesh: step back along his way until a point is found.
+        for (int i = 0; i < 10; i++)
+        {
+            if (NavMesh.SamplePosition(from + travel, out NavMeshHit hit, 6f, NavMesh.AllAreas))
+                return hit.position;
+            travel *= 0.8f;
+        }
+        return from;
+    }
+
+    private void UpdateFollow()
+    {
+        followGuess = FollowGuess();
+
+        if (!following)
+        {
+            following = true;
+            followLooking = false;
+            phase = Phase.Follow;
+            hasTarget = false;
+            destinationSet = false;
+            followRepathAt = 0f;
+            Knowledge.SetLoseContactTime(Mathf.Max(stalkLoseContactTime, followLoseContactTime));
+            bool wasMoving = Flat(Knowledge.LastKnownVelocity).magnitude >= 1f;
+            Debug.Log("[Stalk] FOLLOW: " + Knowledge.TimeSinceContact.ToString("F0") + " s without sight and sound (" +
+                      (wasMoving ? "he was moving" : "he stood") + (lagging ? ", it fell behind" : "") + (Time.time < farUntil ? ", far phase" : "") +
+                      ") - no peek from the spot: goes after him to where he probably is, " +
+                      FlatDistance(transform.position, followGuess).ToString("F0") + " m, looks on the way (07 'stalking: priorities', D-94)");
+        }
+
+        // The head looks where he probably is - on the way, not only at the end.
+        vision.SetLookTarget(followGuess + Vector3.up * PlayerChestHeight());
+
+        float keep = followNearDistance;
+        if (Time.time < farUntil)
+            keep = Mathf.Max(keep, farMin);                 // 07 p. 8: from afar
+        float toGuess = FlatDistance(transform.position, followGuess);
+        bool near = followLooking ? toGuess <= keep + 5f : toGuess <= keep;   // 5 m - no stop-go on the border
+        // Far phase, he stood when last seen: he may still stand there - it follows his last
+        // direction (07 p. 8, 5.12) but does not walk onto that spot (half the far limit).
+        if (Time.time < farUntil && Flat(Knowledge.LastKnownVelocity).magnitude < 1f &&
+            FlatDistance(transform.position, Knowledge.LastSeenPosition) <= farMin * 0.5f)
+            near = true;
+
+        if (near)
+        {
+            if (!followLooking)
+                Debug.Log("[Stalk] FOLLOW: near where he probably is (" + toGuess.ToString("F0") + " m) - stands and looks");
+            followLooking = true;
+            Movement.Stop();
+            destinationSet = false;
+            Movement.FaceTowards(followGuess, turnSpeed);
+            return;
+        }
+        followLooking = false;
+
+        float speed = WalkSpeed(true, false);               // catching up: his speed + catchUpSpeedBonus
+        Movement.SetSpeed(speed);
+        if (!destinationSet || Time.time >= followRepathAt)
+        {
+            Movement.MoveTo(followGuess);
+            destinationSet = true;
+            followRepathAt = Time.time + 0.5f;
+        }
+    }
+
+    private void StopFollow()
+    {
+        following = false;
+        followLooking = false;
+        hasTarget = false;
+        Knowledge.SetLoseContactTime(stalkLoseContactTime);
+        StartWalk();
+        Debug.Log("[Stalk] FOLLOW over: " + (Knowledge.IsSeeingPlayer ? "sees" : "hears") + " him again (" +
+                  FlatDistance(transform.position, Knowledge.LastKnownPosition).ToString("F0") + " m) - back to hiding");
+    }
+
+    // ---------------------------------------------------------------
+    // 07 'stalking: how the bear searches with its eyes' (6.12, D-97).
+    // Sure - saw / heard him <= sureTime s ago: the usual stalking.
+    // Not sure - by how far he probably is (FollowGuess, up to 15 s):
+    //   <= closeBand  - waits up to closePatience, then only a step aside;
+    //   up to farBand - looks at once: BearLookout decides with rays which
+    //                   way works (here / step aside / hind legs / head out),
+    //                   no trying one after another; nothing -> the next
+    //                   hiding place nearer, next look in 1-3 s;
+    //   > farBand     - catches up along its side of his route, near the
+    //                   bushes; > directRunBand - straight; <= hideAgainAt
+    //                   - hides again.
+    // Returns true when it moved the bear this frame (Update stops there).
+    // ---------------------------------------------------------------
+    private bool UpdateSearch()
+    {
+        // A rear-up is not cut: on hind legs it watches until it is down.
+        if (looking && lookPlan.kind == BearLookout.Kind.RearUp && rearStarted)
+        {
+            if (UpdateRear())
+                return true;
+        }
+
+        if (Knowledge.TimeSinceContact < sureTime)
+        {
+            if (searching)
+                EndSearch();
+            return false;
+        }
+
+        Vector3 guess = FollowGuess();
+        float toGuess = FlatDistance(transform.position, guess);
+
+        if (!searching)
+        {
+            searching = true;
+            catching = false;
+            looking = false;
+            nextLookAt = 0f;
+            failedLooks = 0;                                // fixes 6.12
+            checkingLastSeen = false;
+            lastLookKind = BearLookout.Kind.None;
+            Knowledge.SetLoseContactTime(Mathf.Max(stalkLoseContactTime, followLoseContactTime));
+            Debug.Log("[Stalk] SEARCH: " + Knowledge.TimeSinceContact.ToString("F1") + " s without sight and sound - not sure where he is: probably " +
+                      toGuess.ToString("F0") + " m (" + BandName(toGuess) + ") (07 'searches with its eyes', D-97)");
+        }
+
+        // The head looks where he probably is.
+        vision.SetLookTarget(guess + Vector3.up * PlayerChestHeight());
+
+        if (looking)
+        {
+            UpdateLookAction(guess);
+            return true;
+        }
+
+        if (checkingLastSeen)
+        {
+            UpdateCheck(guess);                             // 07 p. 7 (6.12)
+            return true;
+        }
+
+        float keep = Time.time < farUntil ? Mathf.Max(hideAgainAt, farMin) : hideAgainAt;
+        if (catching)
+        {
+            if (toGuess <= keep)
+            {
+                catching = false;
+                hasTarget = false;
+                StartWalk();
+                Debug.Log("[Stalk] CATCH-UP over: he is probably " + toGuess.ToString("F0") + " m away - hides again");
+                return false;
+            }
+            UpdateCatch(guess, toGuess);
+            return true;
+        }
+
+        if (toGuess > farBand)
+        {
+            catching = true;
+            phase = Phase.Catch;
+            hasTarget = false;
+            destinationSet = false;
+            catchRepathAt = 0f;
+            Debug.Log("[Stalk] CATCH-UP: he is probably " + toGuess.ToString("F0") + " m away - hardly hides, runs along its side of his route near the bushes, not after him on it (07, D-97)");
+            UpdateCatch(guess, toGuess);
+            return true;
+        }
+
+        if (Time.time < nextLookAt)
+            return false;                                   // between tries - the usual hiding (to a place nearer)
+
+        bool close = toGuess <= closeBand;
+        if (close && Knowledge.TimeSinceContact < closePatience)
+            return false;                                   // close - he will not go far; moving here gives it away
+
+        // 07 p. 7 (6.12): looks where he should be failed twice -> he stopped or hid.
+        if (ShouldCheckLastSeen())
+        {
+            StartCheck();
+            return true;
+        }
+
+        BearLookout.Plan plan = Lookout().Find(guess + Vector3.up * PlayerChestHeight(), guess + Vector3.up * PlayerEyeHeight(),
+                                               Knowledge.Player, BearEyeHeight(), BearBodyHeight(),
+                                               allowRearUp && !close && RearReady(), allowHeadOut && !close,
+                                               close ? 3f : 6f);
+        if (plan.kind == BearLookout.Kind.None)
+        {
+            failedLooks++;                                  // fixes 6.12: counts for p. 7
+            nextLookAt = Time.time + Random.Range(lookGap.x, lookGap.y);
+            hasTarget = false;                              // the next hiding place - nearer to him
+            Debug.Log("[Stalk] LOOK: no way to see him from here (" + Lookout().LastReport + ") - next hiding place nearer, next look in " +
+                      (nextLookAt - Time.time).ToString("F1") + " s");
+            return false;
+        }
+
+        StartLook(plan, toGuess);
+        return true;
+    }
+
+    private void StartLook(BearLookout.Plan plan, float toGuess)
+    {
+        looking = true;
+        lookPlan = plan;
+        lastLookKind = plan.kind;
+        lookStart = Time.time;
+        lookHoldUntil = -1f;
+        rearStarted = false;
+        rearEyeLogged = false;
+        hasTarget = false;
+        destinationSet = false;
+
+        bool hurry = Knowledge.TimeSinceContact > hurryAfter || toGuess > hurryBand;
+        lookSpeed = plan.kind == BearLookout.Kind.SideStep && hurry ? hurrySpeed : onShowMaxSpeed;
+        phase = plan.kind == BearLookout.Kind.RearUp ? Phase.Rear : Phase.Look;
+
+        string what;
+        switch (plan.kind)
+        {
+            case BearLookout.Kind.Here:
+                what = "FROM HERE - turns to where he probably is";
+                break;
+            case BearLookout.Kind.SideStep:
+                what = "STEP ASIDE " + plan.distance.ToString("F1") + " m (" + (hurry ? "a jump at " + hurrySpeed.ToString("F0") + " m/s" : "a careful walk") +
+                       "), sees from there " + Pct(plan.view) + ", open to him " + Pct(plan.open);
+                break;
+            case BearLookout.Kind.RearUp:
+                what = "REARS UP - the ray from its eyes on hind legs goes over the bush (" + Pct(plan.view) + ")";
+                break;
+            default:
+                what = "HEAD OUT of the bush " + plan.distance.ToString("F1") + " m (last resort)";
+                break;
+        }
+        Debug.Log("[Stalk] LOOK: " + what + " | he is probably " + toGuess.ToString("F0") + " m away | " + Lookout().LastReport);
+    }
+
+    private void UpdateLookAction(Vector3 guess)
+    {
+        if (lookPlan.kind == BearLookout.Kind.RearUp)
+        {
+            UpdateRear();
+            return;
+        }
+
+        // Going to the look point (head out - until the eyes leave the bush).
+        if (lookHoldUntil < 0f)
+        {
+            bool there = FlatDistance(transform.position, lookPlan.point) <= 0.6f;
+            bool headOut = lookPlan.kind == BearLookout.Kind.HeadOut && !Lookout().EyesInBush();
+            bool tooLong = Time.time - lookStart > lookPlan.distance / Mathf.Max(lookSpeed, 0.5f) + 1.5f;
+
+            if (!there && !headOut && !tooLong)
+            {
+                Movement.SetSpeed(lookSpeed);
+                if (!destinationSet)
+                {
+                    Movement.MoveTo(lookPlan.point);
+                    destinationSet = true;
+                }
+                return;
+            }
+
+            if (headOut && !there)
+                Debug.Log("[Stalk] LOOK: eyes out of the bush - stops, the body stays in it");
+            Movement.Stop();
+            destinationSet = false;
+            lookHoldUntil = Time.time + lookHoldTime;
+        }
+
+        Movement.FaceTowards(guess, turnSpeed);
+        if (Time.time >= lookHoldUntil)
+            FailLook();
+    }
+
+    // Hind legs: turn to him, HindUp (the Animator goes HindUp -> HindLook ->
+    // HindDown -> Locomotion by itself, ~6 s), stand still meanwhile.
+    // Returns true while it is up.
+    private bool UpdateRear()
+    {
+        Vector3 guess = FollowGuess();
+        Movement.Stop();
+        destinationSet = false;
+
+        if (!rearStarted)
+        {
+            Movement.FaceTowards(guess, turnSpeed);
+            float off = Vector3.Angle(Flat(transform.forward), Flat(guess - transform.position));
+            if (off > 20f && Time.time - lookStart < 1f)
+                return true;                                // turn to him first
+
+            if (!RearReady())
+            {
+                FailLook();
+                return false;
+            }
+            threatAnim.Play(BearThreatAnimator.HindUp);
+            rearStarted = true;
+            rearAt = Time.time;
+            rearMaxEye = 0f;
+            rearEyeLogged = false;
+            return true;
+        }
+
+        // 6.12: the highest eyes during the whole rear (at 1.8 s it still crouched: '0.19 m').
+        float eyeNow = Lookout().EyeHeightNow();
+        if (eyeNow > rearMaxEye)
+            rearMaxEye = eyeNow;
+        if (!rearEyeLogged && Knowledge.IsSeeingPlayer)
+        {
+            rearEyeLogged = true;
+            Debug.Log("[Stalk] LOOK: on hind legs - sees him " + (Time.time - rearAt).ToString("F1") + " s after it began to rise (eyes at " + eyeNow.ToString("F2") + " m)");
+        }
+
+        if (threatAnim != null && threatAnim.IsBusy && Time.time - rearAt < 10f)
+            return true;
+
+        // Down again.
+        Debug.Log("[Stalk] LOOK: hind legs done in " + (Time.time - rearAt).ToString("F1") + " s - highest eyes " + rearMaxEye.ToString("F2") +
+                  " m (BearLookout Hind Eye Height " + Lookout().hindEyeHeight.ToString("F1") + " m)" + (Knowledge.TimeSinceContact < sureTime ? ", saw / heard him" : ", did not see him"));
+        looking = false;
+        rearStarted = false;
+        if (Knowledge.TimeSinceContact >= sureTime)
+            FailLook();
+        return false;
+    }
+
+    private void FailLook()
+    {
+        Debug.Log("[Stalk] LOOK failed (" + lastLookKind + "): still does not see him - next hiding place nearer");
+        failedLooks++;                                      // fixes 6.12: counts for p. 7
+        looking = false;
+        rearStarted = false;
+        lookHoldUntil = -1f;
+        nextLookAt = Time.time + Random.Range(lookGap.x, lookGap.y);
+        hasTarget = false;
+        StartWalk();
+    }
+
+    private void EndSearch()
+    {
+        bool sees = Knowledge.IsSeeingPlayer;
+        Debug.Log("[Stalk] SEARCH over: " + (sees ? "sees" : "hears") + " him again (" +
+                  FlatDistance(transform.position, Knowledge.LastKnownPosition).ToString("F0") + " m)" +
+                  (lastLookKind != BearLookout.Kind.None ? " - last look: " + lastLookKind : "") + (catching ? " - while catching up" : ""));
+        searching = false;
+        catching = false;
+        failedLooks = 0;                                    // fixes 6.12
+        if (checkingLastSeen)
+        {
+            checkingLastSeen = false;
+            Debug.Log("[Stalk] CHECK over: found him while checking where it last saw him (07 p. 7)");
+        }
+        if (lookPlan.kind != BearLookout.Kind.RearUp || !rearStarted)
+            looking = false;
+        lookHoldUntil = -1f;
+        hasTarget = false;
+        Knowledge.SetLoseContactTime(stalkLoseContactTime);
+        if (phase == Phase.Look || phase == Phase.Catch || phase == Phase.Rear || phase == Phase.Check)
+            StartWalk();
+    }
+
+    // ---------------------------------------------------------------
+    // 07 p. 7 (6.12): two failed looks where he should be -> he probably
+    // stopped or hid: it trots to where it last saw him and looks around
+    // there. Found unnoticed -> stalking; noticed -> face-off (the usual
+    // checks); nobody -> back to searching with its eyes (p. 12 - later).
+    // Not in the far phase (p. 9 - later); each place - checked once.
+    // ---------------------------------------------------------------
+    private bool ShouldCheckLastSeen()
+    {
+        if (!checkLastSeen || failedLooks < checkAfterFailedLooks || Time.time < farUntil || catching)
+            return false;
+        if (!Knowledge.HasLastKnownPosition || float.IsInfinity(Knowledge.TimeSinceSeen))
+            return false;
+        return FlatDistance(Knowledge.LastSeenPosition, checkedPoint) > 3f;
+    }
+
+    private void StartCheck()
+    {
+        checkingLastSeen = true;
+        checkPoint = Knowledge.LastSeenPosition;
+        checkLookUntil = -1f;
+        checkStart = Time.time;
+        phase = Phase.Check;
+        hasTarget = false;
+        destinationSet = false;
+        Debug.Log("[Stalk] CHECK: " + failedLooks + " looks failed - he probably stopped or hid: trots to where it last saw him (" +
+                  FlatDistance(transform.position, checkPoint).ToString("F0") + " m, " + Knowledge.TimeSinceSeen.ToString("F0") + " s ago) (07 p. 7)");
+    }
+
+    private void UpdateCheck(Vector3 guess)
+    {
+        Vector3 chest = Vector3.up * PlayerChestHeight();
+
+        if (checkLookUntil < 0f)
+        {
+            float left = FlatDistance(transform.position, checkPoint);
+            bool tooLong = Time.time - checkStart > left / Mathf.Max(hurrySpeed, 1f) + 6f;
+            if (left > checkStopDistance && !tooLong)
+            {
+                vision.SetLookTarget(checkPoint + chest);
+                Movement.SetSpeed(hurrySpeed);              // a trot (07 p. 7)
+                if (!destinationSet)
+                {
+                    Movement.MoveTo(checkPoint);
+                    destinationSet = true;
+                }
+                return;
+            }
+
+            Movement.Stop();
+            destinationSet = false;
+            checkLookUntil = Time.time + checkLookTime;
+            Debug.Log("[Stalk] CHECK: there (" + left.ToString("F0") + " m from the place) - looks around");
+        }
+
+        // Looks around: first the place itself, then where he would have gone.
+        bool firstHalf = checkLookUntil - Time.time > checkLookTime * 0.5f;
+        Vector3 lookAt = firstHalf ? checkPoint : guess;
+        vision.SetLookTarget(lookAt + chest);
+        Movement.FaceTowards(lookAt, turnSpeed);
+        if (Time.time < checkLookUntil)
+            return;
+
+        checkingLastSeen = false;
+        checkedPoint = checkPoint;
+        failedLooks = 0;
+        nextLookAt = Time.time + Random.Range(lookGap.x, lookGap.y);
+        hasTarget = false;
+        StartWalk();
+        Debug.Log("[Stalk] CHECK: nobody there - back to searching with its eyes (07 p. 7 -> p. 12 later)");
+    }
+
+    // Catching up: to a point beside his route, a bit ahead, on its own side,
+    // the most hidden of three (near the bushes); far - straight to him.
+    private void UpdateCatch(Vector3 guess, float toGuess)
+    {
+        if (!destinationSet || Time.time >= catchRepathAt)
+        {
+            catchGoal = toGuess > directRunBand ? guess : CatchPoint(guess);
+            Movement.MoveTo(catchGoal);
+            destinationSet = true;
+            catchRepathAt = Time.time + 1f;
+        }
+        Movement.SetSpeed(WalkSpeed(true, false));          // his speed + catchUpSpeedBonus, up to maxSpeed
+    }
+
+    private Vector3 CatchPoint(Vector3 guess)
+    {
+        if (route == Vector3.zero)
+            return guess;
+
+        int s = side != 0 ? side : SideOf(Flat(transform.position - guess));
+        if (s == 0)
+            s = 1;
+        Vector3 aside = Quaternion.Euler(0f, 90f * s, 0f) * route;
+
+        Vector3 best = guess;
+        float bestOpen = float.MaxValue;
+        float[] offsets = { catchSideOffset * 0.66f, catchSideOffset, catchSideOffset * 1.33f };
+        foreach (float offset in offsets)
+        {
+            Vector3 p = guess + route * 5f + aside * offset;
+            if (!NavMesh.SamplePosition(p, out NavMeshHit hit, 3f, NavMesh.AllAreas))
+                continue;
+            if (PathTooLong(hit.position, out float _))
+                continue;
+            float open = VisibleFromPlayer(hit.position, guess);
+            if (open < bestOpen)
+            {
+                bestOpen = open;
+                best = hit.position;
+            }
+        }
+        return best;
+    }
+
+    private BearLookout Lookout()
+    {
+        if (lookout == null)
+        {
+            lookout = GetComponent<BearLookout>();
+            if (lookout == null)
+                lookout = gameObject.AddComponent<BearLookout>();   // defaults; add it to the bear to tune
+        }
+        return lookout;
+    }
+
+    private bool RearReady()
+    {
+        if (threatAnim == null)
+            threatAnim = GetComponent<BearThreatAnimator>();
+        return threatAnim != null && threatAnim.Ready && !threatAnim.IsBusy;
+    }
+
+    private string BandName(float toGuess)
+    {
+        return toGuess <= closeBand ? "close" : toGuess <= farBand ? "middle" : "far";
+    }
+
+    // He walks away from the bear (the last seen velocity points away from it).
+    private bool PlayerLeaves()
+    {
+        Vector3 velocity = Flat(Knowledge.LastKnownVelocity);
+        if (velocity.magnitude < 1f)
+            return false;
+        Vector3 away = Flat(Knowledge.LastSeenPosition - transform.position);
+        return away.sqrMagnitude > 0.01f && Vector3.Dot(velocity.normalized, away.normalized) > 0.3f;
+    }
+
+    // ---------------------------------------------------------------
     // Hiding place + rhythm.
     // Places are checked / picked around "anchor" = where the player
     // will be when the bear gets there.
@@ -1312,6 +2025,8 @@ public class BearStalkState : BearStateBehaviour
     private int AddCandidate(Vector3 point, float bonus, int count, Vector3 anchor, float minD, float maxD, float scale)
     {
         float score = Score(point, anchor, minD, maxD, scale, out bool otherSide, out CandidateParts parts);
+        if (lagging && laggingSeeAndPath && score > -50f)
+            score = LaggingScore(point, anchor, score, ref parts);   // 5.12 (D-94)
 
         candidatePoints[count] = point;
         candidateScores[count] = score + bonus;
@@ -1319,6 +2034,59 @@ public class BearStalkState : BearStateBehaviour
         candidateParts[count] = parts;                      // debug
         candidateIsCurrent[count] = bonus > 0f;             // debug
         return count + 1;
+    }
+
+    // 07 'stalking: priorities' (5.12, D-94): fallen behind, not losing him
+    // comes first - a place from which it sees him counts more (in the open
+    // too), a place behind a fence / ravine is out: its NavMesh path is
+    // longer than the straight line x pathRatioLimit (test 5.12: along the
+    // sawmill fence, he went out through the hole - it stood and lost him).
+    private float LaggingScore(Vector3 point, Vector3 anchor, float score, ref CandidateParts parts)
+    {
+        if (PathTooLong(point, out float ratio))
+        {
+            parts.rejected = "path x" + ratio.ToString("F1") + " of the straight line (fence / ravine), fallen behind";
+            return -100f;
+        }
+
+        if (parts.watch > 0f || SeesPlayerFrom(point, anchor))
+        {
+            parts.watch += laggingSeeBonus;                 // debug line shows it as part of "watch"
+            score += laggingSeeBonus;
+        }
+        return score;
+    }
+
+    // NavMesh path from the bear to the point much longer than the straight
+    // line (or no path) - the point is behind a wall. Short trips - no check.
+    private bool PathTooLong(Vector3 point, out float ratio)
+    {
+        ratio = 1f;
+        float straight = FlatDistance(transform.position, point);
+        if (straight < 8f)
+            return false;
+
+        if (pathBuffer == null)
+            pathBuffer = new NavMeshPath();
+
+        Vector3 from = transform.position;
+        if (NavMesh.SamplePosition(from, out NavMeshHit fromHit, 2f, NavMesh.AllAreas))
+            from = fromHit.position;
+
+        if (!NavMesh.CalculatePath(from, point, NavMesh.AllAreas, pathBuffer) ||
+            pathBuffer.status != NavMeshPathStatus.PathComplete)
+        {
+            ratio = 99f;
+            return true;
+        }
+
+        Vector3[] corners = pathBuffer.corners;
+        float length = 0f;
+        for (int i = 1; i < corners.Length; i++)
+            length += Vector3.Distance(corners[i - 1], corners[i]);
+
+        ratio = length / straight;
+        return ratio > pathRatioLimit;
     }
 
     private void EnsureBuffers(int size)
@@ -1584,14 +2352,17 @@ public class BearStalkState : BearStateBehaviour
         }
 
         // In cover: reads him coverReadTime s, then stalks.
+        // 07 p. 1 (5.12, D-94): only while it sees him - blind it does not stand there.
         if (hideReadUntil >= 0f)
         {
             StandAndFace(player);
-            if (Time.time < hideReadUntil)
+            bool blind = readOnlyWhileSeen && !Knowledge.IsSeeingPlayer && Knowledge.TimeSinceSeen > 0.5f;   // 0.5 s - sight flickers in bushes
+            if (Time.time < hideReadUntil && !blind)
                 return;
             hidingFirst = false;
             hasTarget = false;
-            Debug.Log("[Stalk] read him from cover - stalks from here");
+            Debug.Log(blind ? "[Stalk] in cover - does not see him: no reading blind, stalks at once (07 p. 1, 5.12)"
+                            : "[Stalk] read him from cover - stalks from here");
             return;
         }
 
@@ -1613,7 +2384,9 @@ public class BearStalkState : BearStateBehaviour
         }
 
         // Near - a walk; far - a run, only where it believes he does not see it.
-        bool walk = left <= hideWalkIfCloser || OnShow(player);
+        // 07 'cover' (5.12, D-94): near too - a trot when he walks away and does not see it.
+        bool near = left <= hideWalkIfCloser && !(trotWhenHeLeaves && PlayerLeaves());
+        bool walk = near || OnShow(player);
         float speed = walk ? onShowMaxSpeed : Mathf.Max(WalkSpeed(true, false), 5f);
         Movement.SetSpeed(speed * hideScale);
         if (!destinationSet)

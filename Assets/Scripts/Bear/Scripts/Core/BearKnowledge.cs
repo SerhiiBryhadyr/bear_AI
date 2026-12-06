@@ -106,6 +106,8 @@ public class BearKnowledge : MonoBehaviour
     [Tooltip("07 p. 1 (29.11): he backs away facing the bear (within noticedReactAngle) this long (s), or stops right after moving and faces it - he reacts to it: noticed at once.")]
     public float noticedReactTime = 0.7f;
     public float noticedReactAngle = 45f;
+    [Tooltip("5.12 (D-94, 07 'noticed from afar', replaces 29.11): a reaction counts at once only closer than noticedNearDistance; farther it must last as long as a look would (same scale). Off - at once at any distance, as before 5.12.")]
+    public bool reactInstantOnlyNear = true;
 
     [Header("Debug")]
     [Tooltip("Log every sound contact (2-3 per second while chasing).")]
@@ -475,7 +477,7 @@ public class BearKnowledge : MonoBehaviour
         if (playerSight != null && playerSight.VisibleShare < noticedPartlyHidden)
             needed *= noticedHiddenFactor;
         if (reacts != null)
-            needed = 0f;                                    // he reacts to it - he has seen it (07 p. 1)
+            needed = ReactNeeded(distance, needed);         // he reacts to it - he has seen it (07 p. 1)
 
         if (lookTimer < needed)
             return;
@@ -489,6 +491,17 @@ public class BearKnowledge : MonoBehaviour
         NoticedCount++;
         Debug.Log("[Knowledge] bear believes it is NOTICED: " + (reacts ?? "the player looks straight at it") + " (" +
                   needed.ToString("F1") + " s, " + distance.ToString("F1") + " m)");
+    }
+
+    // 07 'noticed from afar' (5.12, D-94): how long a reaction must last.
+    // Close (<= noticedNearDistance) - at once, as on 29.11. Farther - as
+    // long as a straight look would (test 4.12: "noticed" at 45-53 m in
+    // 0.0 s while he did not even see the bear). Toggle off - at once.
+    private float ReactNeeded(float distance, float lookNeeded)
+    {
+        if (!reactInstantOnlyNear || distance <= noticedNearDistance)
+            return 0f;
+        return lookNeeded;
     }
 
     // The player's body faces the bear (within noticedLookAngle) and the

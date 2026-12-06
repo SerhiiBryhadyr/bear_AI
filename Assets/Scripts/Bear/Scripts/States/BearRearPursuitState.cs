@@ -183,6 +183,11 @@ public class BearRearPursuitState : BearStateBehaviour
     private float PhaseTime => Time.time - phaseStart;
     private BearMoodLevel Mood => mood != null ? mood.Level : BearMoodLevel.Good;
 
+    // 5.12 (D-95): has this pattern already given its warning roar? Before it
+    // the bear is still hidden - BearPresenceSounds keeps its breathing close.
+    // Read only, behaviour of the pattern does not change.
+    public bool WarningGiven => warned;
+
     // ---------------------------------------------------------------
     // Setup / start / end.
     // ---------------------------------------------------------------

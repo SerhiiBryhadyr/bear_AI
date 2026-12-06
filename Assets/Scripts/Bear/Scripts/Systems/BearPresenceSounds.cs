@@ -79,6 +79,14 @@ public class BearPresenceSounds : MonoBehaviour
     [Tooltip("Stalking: the breathing this much quieter (x).")]
     [Range(0f, 1f)] public float stalkVolume = 0.3f;
 
+    [Header("Hidden: stalking, pattern 1 before its warning (07, 5.12, D-95) - off = as before 5.12")]
+    [Tooltip("While the bear hides (stalking; pattern 1 before the warning roar) its breathing is heard only close: fades evenly to silence at hiddenMaxDistance (4.99 m - barely). Test 5.12: breathing behind him gave the bear away before the roar.")]
+    public bool hiddenBreathClose = true;
+    [Tooltip("Hidden: silent farther than this (m).")]
+    public float hiddenMaxDistance = 5f;
+    [Tooltip("Hidden: full (stalkVolume) closer than this (m).")]
+    public float hiddenMinDistance = 1f;
+
     [Header("When")]
     [Tooltip("Calm states: a sniff / grumble every this many seconds (random).")]
     public Vector2 calmSoundInterval = new Vector2(8f, 20f);
@@ -101,6 +109,8 @@ public class BearPresenceSounds : MonoBehaviour
     private float fastFor;
     private float afterRoarAt = -1f;
     private float lastAfterRoar = -999f;
+    private BearRearPursuitState rearPursuit;               // 5.12: hidden until its warning roar
+    private bool closeRange;                                // 5.12: the sources now use the hidden range
 
     private void Start()
     {
@@ -108,6 +118,7 @@ public class BearPresenceSounds : MonoBehaviour
         movement = GetComponent<BearMovement>();
         voice = BearVoice.On(gameObject);
         display = GetComponent<BearThreatDisplay>();
+        rearPursuit = GetComponent<BearRearPursuitState>();
         loopSource = MakeSource(true);
         breathSource = MakeSource(false);
         shotSource = MakeSource(false);
@@ -138,12 +149,19 @@ public class BearPresenceSounds : MonoBehaviour
         bool calm = state == BearState.Idle || state == BearState.Patrol ||
                     state == BearState.InvestigateSound || state == BearState.SearchLastKnown;
 
+        // 07 (5.12, D-95): hidden = stalking, or pattern 1 before its warning roar -
+        // quiet like stalking and heard only close. Off -> as before (stalking only, 15 m).
+        bool hidden = hiddenBreathClose
+            ? stalking || (state == BearState.RearPursuit && rearPursuit != null && !rearPursuit.WarningGiven)
+            : stalking;
+        ApplyRange(hiddenBreathClose && hidden);
+
         // Breathing: quiet while stalking, silent while a one-shot breathes for it.
-        loopSource.volume = shotSource.isPlaying ? 0f : volume * (stalking ? stalkVolume : 1f);
+        loopSource.volume = shotSource.isPlaying ? 0f : volume * (hidden ? stalkVolume : 1f);
         bool threat = state == BearState.FaceOff || state == BearState.CloseEncounter;
         bool running = runBreaths != null && runBreaths.Length > 0 &&
                        (state == BearState.Chase || (threat && movement != null && movement.CurrentSpeed > runSpeed));
-        UpdateBreathing(stalking, threat, running);
+        UpdateBreathing(hidden, threat, running);
 
         // After a roar - the breath.
         if (afterRoarAt > 0f && Time.time >= afterRoarAt)
@@ -158,7 +176,7 @@ public class BearPresenceSounds : MonoBehaviour
             fastFor += Time.deltaTime;
         else if (speed < walkSpeed)
         {
-            if (fastFor >= runTime && !stalking)
+            if (fastFor >= runTime && !hidden)
                 PlayShot(pant);
             fastFor = 0f;
         }
@@ -235,6 +253,23 @@ public class BearPresenceSounds : MonoBehaviour
         shotSource.pitch = Random.Range(0.96f, 1.04f);
         shotSource.Play();
         SoundJournal.Played(clip, "presence", shotSource.pitch);
+    }
+
+    // 5.12 (D-95): hidden - breathing (single breaths, the old loop, panting)
+    // only within hiddenMinDistance..hiddenMaxDistance, linear; otherwise
+    // the normal minDistance..maxDistance. Changed only when it switches.
+    private void ApplyRange(bool close)
+    {
+        if (close == closeRange)
+            return;
+        closeRange = close;
+        float min = close ? hiddenMinDistance : minDistance;
+        float max = close ? hiddenMaxDistance : maxDistance;
+        foreach (AudioSource s in new[] { breathSource, loopSource, shotSource })
+        {
+            s.minDistance = min;
+            s.maxDistance = max;
+        }
     }
 
     private AudioSource MakeSource(bool loop)

@@ -17,12 +17,12 @@ MonoBehaviour:
     weight: 1
     fitMode: 0
     footprintRadius: 1
-    scaleRange: {x: 1.16, y: 2.28}
+    scaleRange: {x: 2.42, y: 3.76}
     alignToSlope: 0.5
     sinkDepth: 0.26
     maxBury: 0.4
     maxSlope: 35
-  density: 2
+  density: 6.57
   treeClearance: 1.2
   avoidColliders: 1
   obstacleLayers:

@@ -19,7 +19,7 @@ MonoBehaviour:
     scaleRange: {x: 1.45, y: 2.32}
     maxSlope: 40
     clumped: 0
-  density: 1.91
+  density: 1.8
   patchiness: 0.5
   patchSize: 8
   clumpSize: 4

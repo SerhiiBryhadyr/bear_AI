@@ -17,7 +17,7 @@ MonoBehaviour:
     weight: 1
     fitMode: 0
     footprintRadius: 1
-    scaleRange: {x: 4.51, y: 7.78}
+    scaleRange: {x: 3.43, y: 5.96}
     alignToSlope: 0.5
     sinkDepth: 0.75
     maxBury: 0.97

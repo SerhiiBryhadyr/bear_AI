@@ -16,10 +16,10 @@ MonoBehaviour:
   - prefab: {fileID: 8267427934229748759, guid: cce04f533c148314abf74aff71206ec7, type: 3}
     weight: 1
     sizeFromPreset: 1
-    scaleRange: {x: 0.54, y: 0.92}
+    scaleRange: {x: 0.8, y: 1.33}
     maxSlope: 40
     clumped: 0
-  density: 1.67
+  density: 1.8
   patchiness: 0.5
   patchSize: 8
   clumpSize: 4

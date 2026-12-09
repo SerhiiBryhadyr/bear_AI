@@ -63,7 +63,7 @@ public static class LineOfSight
 
             if (IsInMask(hitCollider.gameObject.layer, foliageLayers))
             {
-                visibility *= 1f - foliageBlock;
+                visibility *= 1f - FoliageBlockOf(hitCollider, foliageBlock);   // 9.12: BushProfile (dry sparse bushes)
                 continue;
             }
 
@@ -96,6 +96,14 @@ public static class LineOfSight
 
             hits[j + 1] = current;
         }
+    }
+
+    // 09_Bushes p. 2 (9.12): a bush with BushProfile says how much it hides
+    // itself (dry sparse bushes 0.2); any other Foliage bush - the normal value.
+    private static float FoliageBlockOf(Collider bush, float normal)
+    {
+        BushProfile profile = bush.GetComponentInParent<BushProfile>();
+        return profile != null && profile.useOwnSightBlock ? profile.sightBlock : normal;
     }
 
     private static bool IsInMask(int layer, LayerMask mask)

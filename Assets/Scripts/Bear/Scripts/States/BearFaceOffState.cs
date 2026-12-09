@@ -327,6 +327,8 @@ public class BearFaceOffState : BearStateBehaviour
     public float ownObstacleDistance = 3f;
     [Tooltip("...it tries to see him again this long (s), then he counts as hidden.")]
     public float ownObstacleTime = 4f;
+    [Tooltip("07 'on its hind legs it does not walk' (9.12): while a threat action plays (hind legs etc.) the step aside waits, the clock above waits too. Off - steps at once, as before 9.12 (it floated sideways on its hind legs).")]
+    public bool noStepWhileShowing = true;
 
     [Header("Good: bluff charge (27.11; first meeting - replaced by the branches above, 29.11)")]
     [Tooltip("First meeting: he has backed away this long (s) in its sight -> one roll for the bluff charge.")]
@@ -355,6 +357,7 @@ public class BearFaceOffState : BearStateBehaviour
     private BearPatrolSystem patrol;
     private BearStalkState stalk;
     private BearThreatDisplay display;
+    private bool hindWaitLogged;            // 07 (9.12): 'waits until it is down' said once
     private BearBodyPoints bodyPoints;
     private BearCoverFinder cover;
 
@@ -723,6 +726,8 @@ public class BearFaceOffState : BearStateBehaviour
             // he did not hide; it steps aside to see him again.
             if (Mood == BearMoodLevel.Good && ownBlockedFor < ownObstacleTime && OwnObstacleBlocks())
             {
+                if (WaitsOnHindLegs())
+                    return;                                 // 07 (9.12): no step on its hind legs
                 ownBlockedFor += Time.deltaTime;
                 if (!Advancing)
                     RegainSight();
@@ -835,6 +840,24 @@ public class BearFaceOffState : BearStateBehaviour
             nearest = Mathf.Min(nearest, h.distance);
         }
         return nearest <= ownObstacleDistance;
+    }
+
+    // 07 'on its hind legs it does not walk' (9.12): a threat action still
+    // plays (hind legs, a slam...) -> the step aside waits until it is down.
+    private bool WaitsOnHindLegs()
+    {
+        if (!noStepWhileShowing || display == null || !display.IsBusy)
+        {
+            hindWaitLogged = false;
+            return false;
+        }
+
+        if (!hindWaitLogged)
+        {
+            hindWaitLogged = true;
+            Log("its own bush / tree took the view, but it is still showing (hind legs) - waits until it is down, then steps aside (07, 9.12)");
+        }
+        return true;
     }
 
     // Steps 2-3 m to the side from where the line to him is clear.
@@ -1541,6 +1564,8 @@ public class BearFaceOffState : BearStateBehaviour
     {
         if (Mood != BearMoodLevel.Good || ownBlockedFor >= ownObstacleTime || !OwnObstacleBlocks())
             return false;
+        if (WaitsOnHindLegs())
+            return true;                                    // 07 (9.12): no step on its hind legs
         ownBlockedFor += Time.deltaTime;
         if (!Advancing)
             RegainSight();

@@ -89,12 +89,20 @@ public class BearThreatDisplay : MonoBehaviour
     [Header("Debug")]
     public bool logLevels = true;
 
+    [Header("Hind legs (07 'on its hind legs it does not walk', 9.12)")]
+    [Tooltip("A solid thing (trunk, stone) on the line to him closer than rearClearDistance -> it does not rear up: stares (level 0) or huffs (letting him go). Bushes do not count - it looks over them. Off - as before 9.12.")]
+    public bool noRearAtObstacle = true;
+    public float rearClearDistance = 2f;
+    [Tooltip("Stops before rearing up - it never moves on its hind legs. Off - as before 9.12.")]
+    public bool stopBeforeRear = true;
+
     public int Level { get; private set; } = -1;            // -1 = not showing (walks, normal stance)
     public bool IsBusy => stepping || (anim != null && anim.IsBusy);
     public bool Moving => stepping;                         // the face-off must not stop it
 
     private BearThreatAnimator anim;
     private BearMovement movement;
+    private BearVision vision;                              // 9.12: where he is, the eyes, solid layers
     private BearMood mood;
     private BearVoice voice;
     private BearPresenceSounds presence;                    // a breath after a roar (26.11)
@@ -121,6 +129,7 @@ public class BearThreatDisplay : MonoBehaviour
         if (anim == null)
             anim = gameObject.AddComponent<BearThreatAnimator>();
         movement = GetComponent<BearMovement>();
+        vision = GetComponent<BearVision>();
         mood = GetComponent<BearMood>();
         voice = BearVoice.On(gameObject);
         presence = GetComponent<BearPresenceSounds>();
@@ -245,6 +254,11 @@ public class BearThreatDisplay : MonoBehaviour
         string pick = all[Random.Range(0, all.Length)];
         if (pick == lastGesture)
             pick = all[(System.Array.IndexOf(all, pick) + 1 + Random.Range(0, all.Length - 1)) % all.Length];
+        if (pick == "rear" && SolidRightInFront(out string what))
+        {
+            pick = "huff";                                  // 07 (9.12): not into a trunk
+            Say("lets him go: " + what + " right in front of it - huffs instead of rearing up (07, 9.12)");
+        }
         lastGesture = pick;
         switch (pick)
         {
@@ -257,6 +271,7 @@ public class BearThreatDisplay : MonoBehaviour
                 Say("LETS HIM GO: side-on + a yawn");
                 break;
             default:
+                StopBeforeRear();
                 anim.Play(BearThreatAnimator.HindUp);
                 Say("LETS HIM GO: rears up, looks at him, drops down");
                 break;
@@ -301,6 +316,11 @@ public class BearThreatDisplay : MonoBehaviour
                           : (distance >= rearMinDistance ? rearChanceFar : 0f);
 
         string pick = lastLevel0 != "rear" && Random.value < rear ? "rear" : "stare";
+        if (pick == "rear" && SolidRightInFront(out string what))
+        {
+            pick = "stare";                                 // 07 (9.12): not into a trunk
+            Say("level 0: " + what + " right in front of it - does not rear up (07, 9.12)");
+        }
 
         lastLevel0 = pick;
         lastAction = pick;
@@ -308,6 +328,7 @@ public class BearThreatDisplay : MonoBehaviour
         {
             case "rear":
                 Say("level 0: REARS UP - looks at him, shows its size (" + distance.ToString("F0") + " m)");
+                StopBeforeRear();
                 anim.Play(BearThreatAnimator.HindUp);
                 break;
             default:
@@ -514,5 +535,45 @@ public class BearThreatDisplay : MonoBehaviour
     {
         if (logLevels)
             Debug.Log("[Threat] " + MoodName + " | " + text);
+    }
+
+    // ---------------------------------------------------------------
+    // 07 'on its hind legs it does not walk' (9.12).
+    // A solid thing (trunk, stone - not a bush, not the ground) on the
+    // line to him, at the bear's eye height, closer than rearClearDistance?
+    // Then rearing up would only show the trunk to the bear.
+    // ---------------------------------------------------------------
+    private bool SolidRightInFront(out string what)
+    {
+        what = "";
+        if (!noRearAtObstacle || vision == null || vision.player == null)
+            return false;
+
+        Vector3 eye = vision.eyes != null ? vision.eyes.position : transform.position + Vector3.up * 1.2f;
+        Vector3 toHim = vision.player.position - eye;
+        toHim.y = 0f;
+        float distance = Mathf.Min(rearClearDistance, toHim.magnitude);
+        if (distance < 0.1f)
+            return false;
+
+        RaycastHit[] hits = Physics.SphereCastAll(eye, 0.25f, toHim.normalized, distance,
+                                                  vision.blockingLayers, QueryTriggerInteraction.Ignore);
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider is TerrainCollider)
+                continue;                                   // the slope itself is no trunk
+            if (hit.transform.IsChildOf(transform) || hit.transform.IsChildOf(vision.player))
+                continue;
+            what = hit.collider.name + " " + (hit.distance < 0.01f ? "touching" : hit.distance.ToString("F1") + " m");
+            return true;
+        }
+        return false;
+    }
+
+    // It never moves on its hind legs: whatever walk was going on stops.
+    private void StopBeforeRear()
+    {
+        if (stopBeforeRear && movement != null)
+            movement.Stop();
     }
 }

@@ -19,6 +19,10 @@ public class BearHearing : MonoBehaviour
     [Tooltip("How good the ears are: every sound's radius x this (1 = as the sound says: crouch 2.5, slow back 4, back 7, walk 10, run 20 m). Later - x the ground under the player.")]
     public float baseRange = 1f;
 
+    [Header("Bush rustle (09_Bushes.md, D-102)")]
+    [Tooltip("09_Bushes p. 4: a state's 'listen harder' (x2.5 in the search) does not apply to a bush rustle - it is loud anyway. Off - as for any sound (before 9.12).")]
+    public bool rustleIgnoresStateMultiplier = true;
+
     [Header("Debug")]
     public bool logHeardSounds = false;     // every heard sound (2-3 per second while walking)
     public bool logIgnoredSounds = false;   // sounds that were too far
@@ -50,7 +54,11 @@ public class BearHearing : MonoBehaviour
     public void HearSound(SoundEvent soundEvent)
     {
         float distance = Vector3.Distance(transform.position, soundEvent.Position);
-        float radius = soundEvent.Loudness * baseRange * RangeMultiplier;
+        float stateMultiplier = RangeMultiplier;
+        if (rustleIgnoresStateMultiplier && soundEvent.Type == SoundType.Rustle)
+            stateMultiplier = 1f;                           // 09_Bushes p. 4 (9.12)
+
+        float radius = soundEvent.Loudness * baseRange * stateMultiplier;
 
         if (distance > radius)
         {

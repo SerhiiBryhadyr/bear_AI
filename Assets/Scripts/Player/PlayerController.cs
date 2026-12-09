@@ -63,6 +63,15 @@ public class PlayerController : MonoBehaviour
     public bool IsMoving { get; private set; }
     public MoveMode CurrentMode { get; private set; }
 
+    // 09_Bushes.md (D-102, 9.12): another component may slow the player
+    // down (PlayerBushes: x0.5 in the middle of a bush). 1 = normal speed,
+    // the value stays 1 when nobody sets it.
+    public float SpeedMultiplier { get; set; } = 1f;
+
+    // Stamina (Bear_Hunt.md p. 11, D-06, 9.12): PlayerStamina says whether
+    // Shift may run now. true when nobody sets it - as before.
+    public bool CanRun { get; set; } = true;
+
     float xRotation = 0f;
     Vector3 velocity;
 
@@ -195,7 +204,7 @@ public class PlayerController : MonoBehaviour
         // Crouched, Shift does nothing - crouch has one slow speed.
         bool isCarefulStep = isShiftHeld && !IsCrouching && !isMovingForward;
 
-        IsRunning = isTryingToMove && isShiftHeld && isMovingForward && !IsCrouching;
+        IsRunning = isTryingToMove && isShiftHeld && isMovingForward && !IsCrouching && CanRun;   // CanRun: stamina (9.12)
         IsBackingAway = isTryingToMove && isCarefulStep;
 
         float currentSpeed;
@@ -207,7 +216,7 @@ public class PlayerController : MonoBehaviour
         else if (isMovingBackward)
             currentSpeed = backWalkSpeed;
         else
-            currentSpeed = isShiftHeld ? runSpeed : walkSpeed;
+            currentSpeed = isShiftHeld && CanRun ? runSpeed : walkSpeed;     // out of breath -> walks (9.12)
 
         // One summary value for other systems (footsteps etc.).
         if (!isTryingToMove)
@@ -219,9 +228,9 @@ public class PlayerController : MonoBehaviour
         else if (isMovingBackward)
             CurrentMode = MoveMode.BackWalk;
         else
-            CurrentMode = isShiftHeld ? MoveMode.Run : MoveMode.Walk;
+            CurrentMode = isShiftHeld && CanRun ? MoveMode.Run : MoveMode.Walk;
 
-        controller.Move(move * currentSpeed * Time.deltaTime);
+        controller.Move(move * currentSpeed * SpeedMultiplier * Time.deltaTime);   // SpeedMultiplier: bushes (D-102), 1 without them
 
         if (controller.isGrounded && velocity.y < 0)
         {

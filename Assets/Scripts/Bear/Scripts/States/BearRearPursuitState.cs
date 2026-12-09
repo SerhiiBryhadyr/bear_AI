@@ -118,6 +118,11 @@ public class BearRearPursuitState : BearStateBehaviour
     [Tooltip("During the pattern the player is lost after this long without sight and sound (s).")]
     public float loseContactTime = 15f;
 
+    [Header("Certainty before the roar (D-103, 07 pattern 1)")]
+    [Tooltip("07 pattern 1 'lost certainty before the roar' (7.12): this long (s) without sight and sound before the warning roar -> the show stops (no cracks, steps or roar into emptiness) -> stalking, it searches with its eyes. Off - goes on blind until loseContactTime (before 9.12).")]
+    public bool stopWhenUnsure = true;
+    public float unsureTime = 2f;
+
     [Header("Movement")]
     public float turnSpeed = 180f;
     public float repathInterval = 0.25f;
@@ -261,6 +266,16 @@ public class BearRearPursuitState : BearStateBehaviour
 
         Vector3 player = Knowledge.EstimatePlayerPosition(3f);
         float distance = FlatDistance(player, transform.position);
+
+        // D-103 (07 pattern 1, 7.12): lost certainty before the roar -> no
+        // show into emptiness, back to stalking (it searches with its eyes).
+        if (stopWhenUnsure && !warned && phase != Phase.Retreat && Knowledge.TimeSinceContact >= unsureTime)
+        {
+            Log("LOST CERTAINTY: " + Knowledge.TimeSinceContact.ToString("F1") + " s without sight and sound before the roar (" +
+                phase + ", probably " + distance.ToString("F0") + " m) - no show into emptiness, back to stalking: searches with its eyes (07 pattern 1, D-103)");
+            ChangeState(BearState.Stalk);
+            return;
+        }
 
         if (vision != null)
             vision.SetLookTarget(player + Vector3.up * 1.2f);

@@ -49,6 +49,19 @@ public class BearBrain : MonoBehaviour
     [Tooltip("And only if at least this many seconds passed since the last clue.")]
     public float retargetCooldown = 2f;
 
+    [Header("Bush rustle in calm (09_Bushes.md p. 6, D-102)")]
+    [Tooltip("09_Bushes p. 6: a bush rustle in calm (Patrol / Idle) - first it stops and listens, then goes to check. After losing him (SearchLastKnown) or already checking (InvestigateSound) - at once; Angry - at once. Off - like any sound: goes to check at once (before 9.12).")]
+    public bool rustleReaction = true;
+    [Tooltip("Good: goes to check after this many seconds of rustle in a row (s)...")]
+    public float goodListenTime = 2.5f;
+    [Tooltip("Medium (pencil, until Medium is described in 07): ...after this many (s).")]
+    public float mediumListenTime = 1.2f;
+    [Tooltip("...or on this hearing. A new hearing = rustle again after a pause of at least rustleGap s.")]
+    public int checkOnHearing = 2;
+    public float rustleGap = 1f;
+    [Tooltip("This many seconds without rustle -> the bear forgets the hearings.")]
+    public float rustleForgetTime = 10f;
+
     [Header("Close encounter (D-75)")]
     [Tooltip("Heard him very close (D-19) and SAW him within this many seconds -> still a first sight for the close encounter.")]
     public float heardThenSawWindow = 1.5f;
@@ -68,6 +81,13 @@ public class BearBrain : MonoBehaviour
     private Vector3 lastCluePosition;
     private float lastClueTime = -999f;
 
+    // 09_Bushes p. 6: hearings of a bush rustle in calm.
+    private BearMood mood;
+    private int rustleHearings;
+    private float rustleHearingStart;
+    private float lastRustleTime = -999f;
+    private bool listenLogged;
+
     // ---------------------------------------------------------------
     // Setup: find components, subscribe to BearKnowledge events.
     // ---------------------------------------------------------------
@@ -78,6 +98,7 @@ public class BearBrain : MonoBehaviour
         investigationSystem = GetComponent<BearInvestigationSystem>();
         investigateSoundState = GetComponent<BearInvestigateSoundState>();
         closeEncounter = GetComponent<BearCloseEncounterState>();
+        mood = GetComponent<BearMood>();
     }
 
     // Scene check: the value saved in the scene wins over the code.
@@ -177,6 +198,10 @@ public class BearBrain : MonoBehaviour
         if (investigationSystem == null || investigateSoundState == null)
             return;
 
+        // 09_Bushes p. 6 (9.12): a bush rustle in calm - first it listens.
+        if (rustleReaction && soundEvent.Type == SoundType.Rustle && !RustleMakesItGo(soundEvent))
+            return;
+
         if (bearAI.StateMachine.CurrentState == BearState.InvestigateSound)
         {
             bool tooSoon = Time.time - lastClueTime < retargetCooldown;
@@ -205,5 +230,75 @@ public class BearBrain : MonoBehaviour
         // so the point is given after the switch.
         bearAI.StateMachine.ChangeState(BearState.InvestigateSound);
         investigateSoundState.SetInvestigationPoint(point);
+    }
+
+    // ---------------------------------------------------------------
+    // 09_Bushes p. 6 (D-102, 9.12): a bush rustle in mode Unknown.
+    // A rustle that goes on and on is a man (no animal pushes through
+    // bushes like that), but not from the first sound: the bear first
+    // stops and listens (Idle, the head turns to the sound - BearKnowledge
+    // calls GlanceAt), then goes to check (the old path below in
+    // HandleSoundClue - InvestigateSound).
+    //   already alert (SearchLastKnown, InvestigateSound) -> at once;
+    //   Angry -> at once;
+    //   Good  -> 2nd hearing or goodListenTime of rustle in a row;
+    //   Medium -> 2nd hearing or mediumListenTime (pencil).
+    // A hearing = rustle after a pause of rustleGap s; rustleForgetTime
+    // of silence -> the count starts again.
+    // true = go and check, false = only listens.
+    // ---------------------------------------------------------------
+    private bool RustleMakesItGo(SoundEvent soundEvent)
+    {
+        float now = Time.time;
+
+        if (now - lastRustleTime > rustleForgetTime)
+            rustleHearings = 0;
+
+        if (now - lastRustleTime > rustleGap)
+        {
+            rustleHearings++;                               // a new hearing
+            rustleHearingStart = now;
+            listenLogged = false;
+        }
+
+        lastRustleTime = now;
+
+        BearState current = bearAI.StateMachine.CurrentState;
+        BearMoodLevel level = mood != null ? mood.Level : BearMoodLevel.Good;
+        float heardFor = now - rustleHearingStart;
+        float listenTime = level == BearMoodLevel.Medium ? mediumListenTime : goodListenTime;
+
+        string why = null;
+        if (current == BearState.SearchLastKnown || current == BearState.InvestigateSound)
+            why = "already alert (" + current + ")";
+        else if (level == BearMoodLevel.Angry)
+            why = "angry - every sound";
+        else if (rustleHearings >= checkOnHearing)
+            why = "hearing #" + rustleHearings;
+        else if (heardFor >= listenTime)
+            why = heardFor.ToString("F1") + " s of rustle";
+
+        if (why != null)
+        {
+            if (current == BearState.Idle || current == BearState.Patrol)
+                Debug.Log("[Brain] rustle: " + level + " goes to check - " + why + " (09_Bushes p. 6)");
+
+            rustleHearings = 0;                             // the next calm starts counting again
+            return true;
+        }
+
+        // Listens: stands still, the head turns to the sound.
+        if (current == BearState.Patrol)
+            bearAI.StateMachine.ChangeState(BearState.Idle);
+
+        if (!listenLogged)
+        {
+            listenLogged = true;
+            Debug.Log("[Brain] rustle: " + level + " LISTENS - hearing #" + rustleHearings + ", " +
+                      Vector3.Distance(transform.position, soundEvent.Position).ToString("F0") +
+                      " m, radius " + soundEvent.Loudness.ToString("F0") + " m - stands, head to the sound (09_Bushes p. 6)");
+        }
+
+        return false;
     }
 }

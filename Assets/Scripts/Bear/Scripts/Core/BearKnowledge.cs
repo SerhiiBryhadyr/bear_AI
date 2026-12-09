@@ -81,6 +81,12 @@ public class BearKnowledge : MonoBehaviour
     [Tooltip("A new random point in the area at most this often (s). Steps come 2-3 per second.")]
     public float soundAreaRepickTime = 1.5f;
 
+    [Header("Bush rustle (09_Bushes.md p. 5, D-102)")]
+    [Tooltip("Mode Knows: a bush rustle gives an area by how CLEARLY it is heard (clarity = 1 - distance / rustle radius): close -> rustleAreaMin, on the edge of hearing -> rustleAreaMax. Off - the same area as for steps (D-20, before 9.12).")]
+    public bool rustleAreaByClarity = true;
+    public float rustleAreaMin = 1f;
+    public float rustleAreaMax = 8f;
+
     [Header("Losing the player (D-20)")]
     [Tooltip("Knows -> Unknown after this many seconds without seeing AND without hearing the player. A state may ask for longer (stalking, D-44).")]
     public float loseContactTime = 3f;
@@ -183,6 +189,8 @@ public class BearKnowledge : MonoBehaviour
     private float loseContactOverride;
     private float ignoreUntil = -999f;
     private float lastHeardTime = -999f;
+    private Vector2 rustleSide;                 // 09_Bushes p. 5: where in the area (unit circle), re-picked not too often
+    private float lastRustlePickTime = -999f;
 
     private void Awake()
     {
@@ -276,7 +284,10 @@ public class BearKnowledge : MonoBehaviour
         // Chasing by ear -> only an area around the sound (D-20).
         if (Mode == KnowledgeMode.Knows)
         {
-            RegisterSoundArea(soundEvent.Position, distance);
+            if (rustleAreaByClarity && soundEvent.Type == SoundType.Rustle)
+                RegisterRustleArea(soundEvent.Position, distance, soundEvent.Loudness);   // 09_Bushes p. 5 (9.12)
+            else
+                RegisterSoundArea(soundEvent.Position, distance);
             return;
         }
 
@@ -398,6 +409,39 @@ public class BearKnowledge : MonoBehaviour
                 Debug.Log("[Knowledge] sound area: " + distance.ToString("F1") + " m, radius " + radius.ToString("F1") + " m");
         }
 
+        HasLastKnownPosition = true;
+        LastContactSource = ContactSource.Sound;
+        lastContactTime = Time.time;
+    }
+
+    // ---------------------------------------------------------------
+    // 09_Bushes p. 5 (D-102, 9.12): a bush rustle in mode Knows. The
+    // contact goes on (like D-20), but the area depends on how CLEARLY
+    // the bear hears it: clarity = 1 - distance / rustle radius (the
+    // radius is the sound's Loudness). Clear (close) -> ~1 m, on the
+    // edge of hearing -> ~8 m. The area moves with every rustle (each
+    // 0.25 s) - the bear "leads" him by ear while he pushes through;
+    // the side inside the area is re-picked not more often than
+    // soundAreaRepickTime, so the guess does not zigzag.
+    // ---------------------------------------------------------------
+    private void RegisterRustleArea(Vector3 soundPosition, float distance, float loudness)
+    {
+        float clarity = loudness > 0.01f ? Mathf.Clamp01(1f - distance / loudness) : 0f;
+        float radius = Mathf.Lerp(rustleAreaMax, rustleAreaMin, clarity);
+
+        bool firstSoundAfterSight = LastContactSource != ContactSource.Sound;
+        if (firstSoundAfterSight || Time.time - lastRustlePickTime >= soundAreaRepickTime)
+        {
+            rustleSide = UnityEngine.Random.insideUnitCircle;
+            lastRustlePickTime = Time.time;
+
+            if (logSoundContacts)
+                Debug.Log("[Knowledge] rustle area: " + distance.ToString("F1") + " m, clarity " + clarity.ToString("F2") +
+                          ", radius " + radius.ToString("F1") + " m (09_Bushes p. 5)");
+        }
+
+        LastKnownPosition = soundPosition + new Vector3(rustleSide.x, 0f, rustleSide.y) * radius;
+        lastAreaCenter = soundPosition;
         HasLastKnownPosition = true;
         LastContactSource = ContactSource.Sound;
         lastContactTime = Time.time;

@@ -412,6 +412,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   baseRange: 1
+  rustleIgnoresStateMultiplier: 1
   logHeardSounds: 0
   logIgnoredSounds: 0
 --- !u!114 &694889767
@@ -481,6 +482,9 @@ MonoBehaviour:
   soundAreaMin: 1.5
   soundAreaMax: 8
   soundAreaRepickTime: 1.5
+  rustleAreaByClarity: 1
+  rustleAreaMin: 1
+  rustleAreaMax: 8
   loseContactTime: 3
   releaseTime: {x: 10, y: 15}
   noticedLookAngle: 20
@@ -512,6 +516,12 @@ MonoBehaviour:
   releasedEntryState: 1
   retargetMinDistance: 6
   retargetCooldown: 2
+  rustleReaction: 1
+  goodListenTime: 2.5
+  mediumListenTime: 1.2
+  checkOnHearing: 2
+  rustleGap: 1
+  rustleForgetTime: 10
   heardThenSawWindow: 1.5
   logIgnoredClues: 0
 --- !u!114 &694889796
@@ -791,6 +801,8 @@ MonoBehaviour:
   coverRunSpeed: 6
   leaveMaxTime: 8
   loseContactTime: 15
+  stopWhenUnsure: 1
+  unsureTime: 2
   turnSpeed: 180
   repathInterval: 0.25
   warningRoarClip: {fileID: 8300000, guid: e6de7271aefc84905b3f819bb662fee1, type: 3}
@@ -986,6 +998,7 @@ MonoBehaviour:
   advanceSpeed: 1.5
   ownObstacleDistance: 3
   ownObstacleTime: 4
+  noStepWhileShowing: 1
   bluffChargeAfterBacking: 3
   bluffChargeChance: 0.1
   turnSpeed: 180
@@ -1168,6 +1181,9 @@ MonoBehaviour:
   - {fileID: 8300000, guid: ce70dfe717a5f43b083f6a0fe79de926, type: 3}
   volume: 1
   logLevels: 1
+  noRearAtObstacle: 1
+  rearClearDistance: 2
+  stopBeforeRear: 1
 --- !u!114 &694889875
 MonoBehaviour:
   m_ObjectHideFlags: 0

@@ -54,6 +54,32 @@ public class BearMovement : MonoBehaviour
         agent.ResetPath();
     }
 
+    // ---------------------------------------------------------------
+    // Pause (10.12, BearCalmLife): the bear stands but keeps its route -
+    // the state still thinks it is on its way (HasReachedDestination
+    // stays false). Resume walks on. A state's MoveTo or Stop ends it too.
+    // hard = no braking (it already stands: the hind legs).
+    // ---------------------------------------------------------------
+    public bool IsPaused => agent != null && agent.isOnNavMesh && agent.isStopped;
+
+    public void Pause(bool hard = false)
+    {
+        if (agent == null || !agent.isOnNavMesh)
+            return;
+
+        agent.isStopped = true;
+        if (hard)
+            agent.velocity = Vector3.zero;
+    }
+
+    public void Resume()
+    {
+        if (agent == null || !agent.isOnNavMesh)
+            return;
+
+        agent.isStopped = false;
+    }
+
     public bool HasReachedDestination()
     {
         if (agent == null)

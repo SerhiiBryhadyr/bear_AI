@@ -227,6 +227,20 @@ public class BearVision : MonoBehaviour
         glanceUntil = Time.time + glanceTime;
     }
 
+    // Calm looking around (10.12, BearCalmLife, 08 p. 5): like GlanceAt,
+    // but for the given time - BearCalmLife calls it every frame with a
+    // short time and a new point, so the look follows the body. A sound's
+    // GlanceAt overwrites it (and BearCalmLife sees that). Ignored while
+    // a state holds the look.
+    public void GlanceFor(Vector3 point, float seconds)
+    {
+        if (hasLookTarget)
+            return;
+
+        glancePoint = point;
+        glanceUntil = Time.time + seconds;
+    }
+
     // Where the bear wants to look now: the state's point, else a sound.
     public bool HasLookPoint => hasLookTarget || Time.time < glanceUntil;
     public Vector3 LookPoint => hasLookTarget ? lookTarget : glancePoint;

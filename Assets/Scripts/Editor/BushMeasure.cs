@@ -31,6 +31,11 @@ using UnityEngine.SceneManagement;
 //   A contact sheet of the 8 photos per model is saved next to Editor.log
 //   (~/Library/Logs/Unity/BushShots) - to check by eye.
 //
+// 10.12 (test 1): the user's numbers by eye (ByEye below) win over the
+// photo for the main bush types - the player sees the bush lit, from afar,
+// with its LODs, the photo sees it close-up; the photo stays as a check,
+// for new bushes and for the colliders. Bushes inside group prefabs are
+// counted under their own (original) prefab - not once per group.
 // A number set by hand (BushProfile.setByHand) is never overwritten.
 // Model files (.fbx used directly) cannot hold a component - listed, not written.
 // Use: open the map scene, Tools -> Bear -> Measure Bushes. Not in Play.
@@ -47,15 +52,32 @@ public static class BushMeasure
     private const float MaxBlock = 0.95f;                   // never 1: a bush always has gaps
     private static readonly Color Background = new Color(1f, 0f, 1f, 1f);
 
+    // 10.12, the user by eye in the game (09 p. 2): prefab name starts with -> sightBlock.
+    private static readonly (string prefix, float block)[] ByEye =
+    {
+        ("Bush_50", 0.92f),            // "a solid texture, nothing seen through" (90-95)
+        ("Bush_A", 0.85f),             // tall, a lot of leaves (80-90)
+        ("Bush_B", 0.90f),             // like A, wider and lower - hides more
+        ("Bush1_realistic", 0.45f),    // big spreading bushes, see-through (30-50)
+        ("Bush2_realistic", 0.45f),
+        ("Bush3_realistic", 0.45f),
+        ("Bush4_realistic", 0.45f),
+        ("BushDry", 0.50f),            // a bit more than the realistic ones (~50)
+        ("Bush_Red", 0.55f),           // very different from side to side (50-60)
+    };
+
     private class Model
     {
         public GameObject asset;
         public string path;
         public readonly HashSet<GameObject> roots = new HashSet<GameObject>();
+        public readonly List<Vector3> scales = new List<Vector3>();   // of the bushes in the scene
+        public Vector3 scale = Vector3.one;                 // measured at the usual scene size
         public float cover;
         public float coverMin = 1f;
         public float coverMax;
         public float empty;
+        public float inside;                                // density inside the bush's outline (row by row)
         public int windows;                                 // photos taken (colliders x sides)
         public float oldBlock = -1f;
         public float newBlock = -1f;
@@ -127,9 +149,14 @@ public static class BushMeasure
             if (collider.gameObject.layer != foliage || !collider.isTrigger)
                 continue;
 
+            // 10.12: the bush's OWN prefab, also when it sits inside a group prefab
+            // (before: every group gave its own "Bush_B" - 90 models instead of ~12).
             GameObject root = PrefabUtility.GetNearestPrefabInstanceRoot(collider.gameObject);
-            GameObject asset = root != null ? PrefabUtility.GetCorrespondingObjectFromSource(root) : null;
-            if (asset == null)
+            // The prefab where this COLLIDER was added (not the model file the bush mesh
+            // comes from: Bush_50 wraps the model bush-01 - the collider lives in Bush_50).
+            Collider source = PrefabUtility.GetCorrespondingObjectFromOriginalSource(collider);
+            GameObject asset = source != null ? source.transform.root.gameObject : null;
+            if (asset == null || root == null)
             {
                 notPrefab++;
                 continue;
@@ -140,7 +167,8 @@ public static class BushMeasure
                 model = new Model { asset = asset, path = AssetDatabase.GetAssetPath(asset) };
                 result[asset] = model;
             }
-            model.roots.Add(root);
+            if (model.roots.Add(root))
+                model.scales.Add(root.transform.lossyScale);
         }
         return result;
     }
@@ -168,6 +196,10 @@ public static class BushMeasure
         GameObject bush = Object.Instantiate(model.asset);
         SceneManager.MoveGameObjectToScene(bush, studio);
         bush.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);   // pivot on the ground, as Scatter puts it
+        // 10.12: at the size the bushes really have in the scene (median) - Bush_50 is
+        // tiny as a prefab and scaled up on the map; at x1 its collider was below 0.2 m.
+        model.scale = Median(model.scales);
+        bush.transform.localScale = model.scale;
 
         var photos = new List<Texture2D>();
         int foliage = LayerMask.NameToLayer(FoliageLayer);
@@ -192,12 +224,13 @@ public static class BushMeasure
                 for (int side = 0; side < Sides; side++)
                 {
                     Vector3 view = Quaternion.Euler(0f, side * 360f / Sides, 0f) * Vector3.forward;
-                    Texture2D photo = Photograph(camera, corners, look, view, bottom, top, out float cover, out float empty);
+                    Texture2D photo = Photograph(camera, corners, look, view, bottom, top, out float cover, out float empty, out float inside);
                     if (photo == null)
                         continue;
 
                     model.cover += cover;
                     model.empty += empty;
+                    model.inside += inside;
                     model.coverMin = Mathf.Min(model.coverMin, cover);
                     model.coverMax = Mathf.Max(model.coverMax, cover);
                     model.windows++;
@@ -212,6 +245,7 @@ public static class BushMeasure
             {
                 model.cover /= model.windows;
                 model.empty /= model.windows;
+                model.inside /= model.windows;
                 if (model.cover <= 0.001f && bush.GetComponentsInChildren<Renderer>(true).Length > 0)
                     model.note += " nothing seen on the photos - did the render work?;";
             }
@@ -227,10 +261,11 @@ public static class BushMeasure
 
     // One side: the camera frames exactly the collider's window from there.
     private static Texture2D Photograph(Camera camera, Vector3[] corners, Bounds look, Vector3 view,
-                                        float bottom, float top, out float cover, out float empty)
+                                        float bottom, float top, out float cover, out float empty, out float inside)
     {
         cover = 0f;
         empty = 1f;
+        inside = 0f;
         Vector3 right = Vector3.Cross(Vector3.up, view).normalized;
 
         float left = corners.Min(c => Vector3.Dot(c, right));
@@ -291,6 +326,29 @@ public static class BushMeasure
 
         cover = (float)covered / pixels.Length;
         empty = covered == 0 ? 1f : 1f - (float)((maxX - minX + 1) * (maxY - minY + 1)) / pixels.Length;
+
+        // Inside the outline: row by row, from the first to the last leaf pixel -
+        // how much of that is leaves (holes between leaves count, the empty
+        // corners of the collider do not).
+        int span = 0, filled = 0;
+        for (int y = 0; y < PixelHeight; y++)
+        {
+            int first = -1, last = -1, count = 0;
+            for (int x = 0; x < pixelWidth; x++)
+            {
+                Color32 p = pixels[y * pixelWidth + x];
+                if (p.r > 235 && p.g < 20 && p.b > 235)
+                    continue;
+                if (first < 0) first = x;
+                last = x;
+                count++;
+            }
+            if (first < 0)
+                continue;
+            span += last - first + 1;
+            filled += count;
+        }
+        inside = span > 0 ? (float)filled / span : 0f;
         return photo;
     }
 
@@ -349,10 +407,10 @@ public static class BushMeasure
             model.note += " a model file, not a prefab - not written (make a prefab);";
             return;
         }
-        if (model.windows == 0)
+        if (model.windows == 0 && ByEyeFor(model.asset.name) < 0f)
         {
             model.note += " nothing measured - not written;";
-            return;
+            return;                                         // by eye - written even without a photo
         }
 
         GameObject contents = PrefabUtility.LoadPrefabContents(model.path);
@@ -366,7 +424,16 @@ public static class BushMeasure
 
             profile.measuredCover = Round2(model.cover);
             profile.emptyCollider = Round2(model.empty);
-            if (profile.setByHand)
+            float eye = ByEyeFor(model.asset.name);
+            if (eye >= 0f)
+            {
+                profile.useOwnSightBlock = true;
+                profile.sightBlock = eye;
+                profile.setByHand = true;                   // the user's number - later runs keep it
+                model.newBlock = eye;
+                model.note += " by eye;";
+            }
+            else if (profile.setByHand)
             {
                 model.note += " set by hand - kept " + profile.sightBlock.ToString("F2") + ";";
             }
@@ -394,12 +461,13 @@ public static class BushMeasure
         {
             string block = m.newBlock >= 0f
                 ? "sightBlock " + (m.oldBlock >= 0f ? m.oldBlock.ToString("F2") : "0.50 (no profile)") + " -> " + m.newBlock.ToString("F2")
-                : "sightBlock would be " + Mathf.Clamp(Round2(m.cover), MinBlock, MaxBlock).ToString("F2");
-            lines.Add("[Bushes] " + m.asset.name + ": in scene " + m.roots.Count +
+                : "sightBlock would be " + (ByEyeFor(m.asset.name) >= 0f ? ByEyeFor(m.asset.name).ToString("F2") + " (by eye)" : Mathf.Clamp(Round2(m.cover), MinBlock, MaxBlock).ToString("F2"));
+            lines.Add("[Bushes] " + m.asset.name + ": in scene " + m.roots.Count + " (size x" + m.scale.y.ToString("F2") + ")" +
                       (m.windows > 0
                           ? ", cover " + m.cover.ToString("F2") + " (sides " + m.coverMin.ToString("F2") + "-" + m.coverMax.ToString("F2") + ")" +
+                            ", inside the outline " + m.inside.ToString("F2") +
                             ", empty collider " + Mathf.RoundToInt(m.empty * 100f) + "%, " + block
-                          : ", not measured") +
+                          : ", not measured" + (ByEyeFor(m.asset.name) >= 0f ? ", " + block : "")) +
                       (m.note.Length > 0 ? " |" + m.note : ""));
         }
         foreach (string line in lines)
@@ -433,6 +501,22 @@ public static class BushMeasure
     }
 
     private static float Round2(float v) => Mathf.Round(v * 100f) / 100f;
+
+    private static Vector3 Median(List<Vector3> scales)
+    {
+        if (scales.Count == 0)
+            return Vector3.one;
+        float Mid(IEnumerable<float> v) { var sorted = v.OrderBy(x => x).ToList(); return sorted[sorted.Count / 2]; }
+        return new Vector3(Mid(scales.Select(v => v.x)), Mid(scales.Select(v => v.y)), Mid(scales.Select(v => v.z)));
+    }
+
+    private static float ByEyeFor(string prefabName)
+    {
+        foreach ((string prefix, float block) in ByEye)
+            if (prefabName.StartsWith(prefix))
+                return block;
+        return -1f;
+    }
 
     private static string Safe(string name)
     {

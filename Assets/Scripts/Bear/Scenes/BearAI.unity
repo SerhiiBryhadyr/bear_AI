@@ -413,6 +413,9 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   baseRange: 1
   rustleIgnoresStateMultiplier: 1
+  hillsMuffleRustle: 1
+  hillFactor: 0.5
+  logHills: 1
   logHeardSounds: 0
   logIgnoredSounds: 0
 --- !u!114 &694889767
@@ -522,6 +525,16 @@ MonoBehaviour:
   checkOnHearing: 2
   rustleGap: 1
   rustleForgetTime: 10
+  interestScale: 1
+  longRustle: 1
+  hearingGap: 0.5
+  samePlaceDistance: 10
+  samePlaceTime: 10
+  fastWalkPace: 2.8
+  trotPace: 5.5
+  recogniseHearings: 3
+  recogniseDistance: 10
+  logInterest: 1
   heardThenSawWindow: 1.5
   logIgnoredClues: 0
 --- !u!114 &694889796
@@ -1318,7 +1331,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   useCalm: 1
-  showcase: 1
+  showcase: 0
   walkLookEvery: {x: 5, y: 15}
   chainOf2: 0.35
   chainOf3: 0.15
@@ -1336,8 +1349,11 @@ MonoBehaviour:
   weightGround: 15
   weightShake: 15
   weightYawn: 10
-  weightTurn: 10
-  hindLegsEvery: {x: 120, y: 240}
+  weightTurn: 60
+  randomHindEvery: {x: 300, y: 480}
+  minHindGap: 60
+  listenHindChance: 0.4
+  listenHindAngle: 60
   afterAlarm: 30
   shakeAngle: {x: 10, y: 20}
   shakeStep: 0.3

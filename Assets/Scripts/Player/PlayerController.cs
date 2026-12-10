@@ -34,7 +34,7 @@ public class PlayerController : MonoBehaviour
     public KeyCode runKey = KeyCode.LeftShift;
 
     // ---------------------------------------------------------------
-    // Crouch (hold the key). Slow sneaking in any direction.
+    // Crouch (10.12: a press toggles it - crouchToggle; off = hold the key). Slow sneaking in any direction.
     // crouchHeight       - CharacterController height while crouched.
     // crouchTransitionSpeed - how fast the body goes down / up (m/s).
     // While crouched: no running, no jumping.
@@ -44,6 +44,8 @@ public class PlayerController : MonoBehaviour
     public float crouchSpeed = 1.8f;
     public float crouchHeight = 1.0f;
     public float crouchTransitionSpeed = 6f;
+    [Tooltip("10.12: one press - crouch, the next press - stand up. Off = hold the key, as before.")]
+    public bool crouchToggle = true;
 
     [Header("Look / Physics")]
     public float mouseSensitivity = 2f;
@@ -73,6 +75,7 @@ public class PlayerController : MonoBehaviour
     public bool CanRun { get; set; } = true;
 
     float xRotation = 0f;
+    bool crouchToggled;     // crouchToggle: the player chose to stay down
     Vector3 velocity;
 
     // Standing values, remembered at Start, so crouch works with
@@ -121,7 +124,19 @@ public class PlayerController : MonoBehaviour
     // ---------------------------------------------------------------
     void Crouch()
     {
-        bool wantsCrouch = Input.GetKey(crouchKey);
+        // 10.12: a press switches the crouch on / off (crouchToggle);
+        // off - the key must be held, as before.
+        bool wantsCrouch;
+        if (crouchToggle)
+        {
+            if (Input.GetKeyDown(crouchKey))
+                crouchToggled = !crouchToggled;
+            wantsCrouch = crouchToggled;
+        }
+        else
+        {
+            wantsCrouch = Input.GetKey(crouchKey);
+        }
 
         if (wantsCrouch)
             IsCrouching = true;

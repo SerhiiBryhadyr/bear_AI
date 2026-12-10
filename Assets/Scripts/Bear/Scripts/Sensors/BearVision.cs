@@ -71,6 +71,8 @@ public class BearVision : MonoBehaviour
     public float standFactor = 0.6f;
     public float backStepFactor = 0.6f;
     public float crouchFactor = 0.35f;
+    [Tooltip("10.12: crouched and standing still counts as crouch (crouchFactor), not as standing (standFactor) - canon D-17 'crouch 0.35'. Off = as before 10.12 (still in a crouch = standing).")]
+    public bool crouchStillCounts = true;
 
     [Header("Obstacles")]
     [Tooltip("What blocks the view. Everything by default; remove layers you can see through (chain-link fences).")]
@@ -356,6 +358,10 @@ public class BearVision : MonoBehaviour
     {
         if (playerController == null)
             return walkFactor;
+
+        // 10.12: crouched still is not "standing" - the crouch counts too (D-17).
+        if (crouchStillCounts && playerController.IsCrouching)
+            return crouchFactor;
 
         switch (playerController.CurrentMode)
         {

@@ -19,7 +19,11 @@ using UnityEngine;
 // 3. RUSTLE FOR THE BEAR (p. 4): only while he moves. Every 0.25 s a
 //    SoundEvent Rustle goes to every bear; its radius = the radius of his
 //    way of moving x depth (run 80, walk 40, back 25, careful step 10,
-//    crouch 3 m). The edge of a bush (depth < 0.1) is silent. Footsteps
+//    crouch 3 m). The edge of a bush (depth < 0.1) is silent.
+//    10.12 (09 p. 4): radii 100 / 60 / 35 / 15 / 5 m (right-click the
+//    component -> "Rustle radii 10.12" puts them into the scene) and x
+//    (0.4 + 0.6 x depth) instead of x depth (softDepth): passing a bush
+//    near its edge is heard too (walk at depth 0.4: ~38 m, not 16). Footsteps
 //    (PlayerFootsteps) stay as they are - the rustle comes on top.
 //    What the bear makes of it: BearHearing (no state multiplier),
 //    BearKnowledge (area by clarity), BearBrain (listens in calm).
@@ -50,12 +54,15 @@ public class PlayerBushes : MonoBehaviour
     [Header("2. Rustle the bear hears (09_Bushes p. 4)")]
     [Tooltip("Off - bushes are silent for the bear (before 9.12).")]
     public bool rustle = true;
-    [Tooltip("Hearing radius (m) in the middle of a bush, x depth.")]
-    public float runRustle = 80f;
-    public float walkRustle = 40f;
-    public float backWalkRustle = 25f;      // S
-    public float backStepRustle = 10f;      // S + Shift, A / D + Shift
-    public float crouchRustle = 3f;
+    [Tooltip("Hearing radius (m) in the middle of a bush, x depth. 10.12: 100 / 60 / 35 / 15 / 5 (right-click the component -> Rustle radii 10.12).")]
+    public float runRustle = 100f;
+    public float walkRustle = 60f;
+    public float backWalkRustle = 35f;      // S
+    public float backStepRustle = 15f;      // S + Shift, A / D + Shift
+    public float crouchRustle = 5f;
+    [Tooltip("10.12 (09 p. 4): radius x (depthFloor + (1 - depthFloor) x depth) - the edge of a bush is heard too. Off - radius x depth (before 10.12).")]
+    public bool softDepth = true;
+    [Range(0f, 1f)] public float depthFloor = 0.4f;
     [Tooltip("Shallower than this = the edge of a bush: silent.")]
     [Range(0f, 0.5f)] public float silentDepth = 0.1f;
     [Tooltip("One rustle event every this many seconds while he moves in a bush.")]
@@ -329,7 +336,7 @@ public class PlayerBushes : MonoBehaviour
     private void UpdateRustle(float dt)
     {
         bool moving = player.IsMoving && speed >= minMoveSpeed;
-        RustleRadius = moving && Depth >= silentDepth ? ModeRadius(player.CurrentMode) * Depth : 0f;
+        RustleRadius = moving && Depth >= silentDepth ? ModeRadius(player.CurrentMode) * DepthFactor() : 0f;
 
         if (!rustle || !IsRustling)
         {
@@ -353,6 +360,27 @@ public class PlayerBushes : MonoBehaviour
         lastRustlePosition = transform.position;
         lastRustleRadius = RustleRadius;
         lastRustleTime = Time.time;
+    }
+
+    // 10.12: x (0.4 + 0.6 x depth); off - x depth, as before.
+    private float DepthFactor()
+    {
+        return softDepth ? depthFloor + (1f - depthFloor) * Depth : Depth;
+    }
+
+    // Right-click the component in the Inspector: the 10.12 radii into the scene
+    // (the scene keeps the old numbers - new defaults in the code do not reach it).
+    [ContextMenu("Rustle radii 10.12")]
+    private void SetRadii1012()
+    {
+        runRustle = 100f;
+        walkRustle = 60f;
+        backWalkRustle = 35f;
+        backStepRustle = 15f;
+        crouchRustle = 5f;
+        softDepth = true;
+        depthFloor = 0.4f;
+        Debug.Log("[Bush] rustle radii 10.12: run 100, walk 60, back 35, careful 15, crouch 5 m, x (0.4 + 0.6 x depth). Save the scene.");
     }
 
     private float ModeRadius(MoveMode mode)

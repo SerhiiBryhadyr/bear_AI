@@ -35,6 +35,9 @@ public class BearInvestigateSoundState : BearStateBehaviour
 
     private float waitTimer;
 
+    // 09_Bushes p. 6 (10.12, D-105): how fast it goes to check a rustle.
+    private bool paceSet;
+
     private void OnEnable()
     {
         hasInvestigationPoint = false;
@@ -141,6 +144,34 @@ public class BearInvestigateSoundState : BearStateBehaviour
         {
             Debug.Log("Bear finished second circle search. Returning to patrol.");
             ChangeState(BearState.Patrol);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // 09_Bushes p. 6 (10.12, D-105): the pace of the check, set by
+    // BearBrain from the interest score - walk (0 = the bear's normal
+    // walk), fast walk, light trot (m/s). Back to normal when it ends.
+    // ---------------------------------------------------------------
+    public void SetPace(float metersPerSecond)
+    {
+        if (metersPerSecond > 0f)
+        {
+            Movement.SetSpeed(metersPerSecond);
+            paceSet = true;
+        }
+        else if (paceSet)
+        {
+            Movement.SetSpeedMultiplier(1f);
+            paceSet = false;
+        }
+    }
+
+    private void OnDisable()
+    {
+        if (paceSet)
+        {
+            Movement.SetSpeedMultiplier(1f);                // only if a pace was set - else as before
+            paceSet = false;
         }
     }
 

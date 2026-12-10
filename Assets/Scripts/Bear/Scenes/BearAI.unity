@@ -1305,6 +1305,62 @@ MonoBehaviour:
   headOutMax: 3
   headReach: 0
   eyeRadius: 0.15
+--- !u!114 &694889878
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 694889739}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c8960c4253aa84f4497464e7f0a89c94, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  useCalm: 1
+  showcase: 1
+  walkLookEvery: {x: 5, y: 15}
+  chainOf2: 0.35
+  chainOf3: 0.15
+  otherSideChance: 0.65
+  lookAngle: {x: 5, y: 75}
+  lookTime: {x: 1, y: 3}
+  chainLookTime: {x: 1, y: 2.5}
+  stopEvery: {x: 15, y: 25}
+  secondAction: 0.4
+  idleActionChance: 0.7
+  pauseAfter: 0.8
+  weightAside: 35
+  weightAround: 15
+  weightSniff: 10
+  weightGround: 15
+  weightShake: 15
+  weightYawn: 10
+  weightTurn: 10
+  hindLegsEvery: {x: 120, y: 240}
+  afterAlarm: 30
+  shakeAngle: {x: 10, y: 20}
+  shakeStep: 0.3
+  shakeSnort: 0.5
+  turn180Chance: 0.4
+  hindAfter180: 0.5
+  backThroughOtherSide: 0.5
+  exitDownSpeed: 1.15
+  riseAbortBefore: 1.4
+  landedAt: 1.2
+  snortClips:
+  - {fileID: 8300000, guid: 39f42636c01a140ba833246bbfae25e2, type: 3}
+  - {fileID: 8300000, guid: aab9ef4d8cedb4f8ea150aaa1407a1ff, type: 3}
+  sniffClips:
+  - {fileID: 8300000, guid: 39f42636c01a140ba833246bbfae25e2, type: 3}
+  yawnClips:
+  - {fileID: 8300000, guid: ce70dfe717a5f43b083f6a0fe79de926, type: 3}
+  snortEvery: {x: 15, y: 35}
+  snortVolume: 0.5
+  actionVolume: 0.7
+  soundMinDistance: 2
+  soundMaxDistance: 25
+  log: 1
 --- !u!1 &728657698
 GameObject:
   m_ObjectHideFlags: 0
@@ -2397,6 +2453,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8204197503717511267, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       insertIndex: -1
       addedObject: {fileID: 694889877}
+    - targetCorrespondingSourceObject: {fileID: 8204197503717511267, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 694889878}
   m_SourcePrefab: {fileID: 100100000, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
 --- !u!4 &1863984813222322939 stripped
 Transform:

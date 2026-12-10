@@ -11,7 +11,7 @@ using UnityEngine;
 //
 //   1. Builds the "Calm" group in the bear's Animator Controller: the
 //      clips the calm bear plays at a stop - sniffs the air, head to the
-//      ground, on the hind legs looking around. Run it again after
+//      ground, on the hind legs looking around, turns the body. Run it again after
 //      changing the list: the old "Calm" group is removed and built anew.
 //      The "Threat" group and Locomotion are not touched.
 //   2. Adds BearCalmLife to the bear (if missing) and gives it its
@@ -25,7 +25,7 @@ using UnityEngine;
 //
 // Speed: CalmSpeed (default 1) multiplies only these states; BearCalmLife
 // sets it (1, or a bit faster on the way down when it leaves calm on the
-// hind legs). All clips already play x1.34 slower (BearAnimator, size).
+// hind legs). All clips already play x1.26 slower (BearAnimator, size 1.6).
 //
 // Use: select the bear in the scene, Tools -> Bear -> Setup Calm.
 // Not in Play mode. Commit first - the controller file changes.
@@ -43,28 +43,36 @@ public static class BearCalmSetup
     private struct Action
     {
         public readonly string state, clip, next;
-        public readonly float endAt;
-        public Action(string state, string clip, string next, float endAt = 0f)
+        public readonly float endAt, blend;
+        public Action(string state, string clip, string next, float endAt = 0f, float blend = Blend)
         {
             this.state = state;
             this.clip = clip;
             this.next = next;
             this.endAt = endAt;
+            this.blend = blend;
         }
     }
 
     private static readonly Action[] Actions =
     {
-        // Sniffs the air: muzzle up ~1-3.5 s of the clip; back to walking at 4 s (~5.4 s in the game).
+        // Sniffs the air: muzzle up ~1-3.5 s of the clip; back to walking at 4 s (~5 s in the game).
         // The yawn uses it too (muzzle up + Bear_Yawn_01, no open mouth - 08 p. 5.1).
         new Action(BearCalmLife.Sniff,    "Stand_Idle_02",            Locomotion, 4.0f),
-        // Head to the ground ~1.3 s, then up, chews; back at 4 s (~5.4 s in the game).
-        new Action(BearCalmLife.Ground,   "Stand_Eating_01",          Locomotion, 4.0f),
+        // "Eats something" (08 move 4): head to the ground ~1.3 s, takes it, head up, chews 3.5-6 s;
+        // back at 6.5 s (~8 s in the game). 10.12: cut at 4 s it had no chewing and looked like
+        // the start of rearing up (the same crouch, head to the ground) that never happened.
+        new Action(BearCalmLife.Ground,   "Stand_Eating_01",          Locomotion, 6.5f),
         // On the hind legs: up (3 s) -> looks around, turns head and body (4 s) -> down (2.4 s).
-        // ~9.4 s of clips = ~12.6 s in the game.
+        // ~9.4 s of clips = ~12 s in the game.
         new Action(BearCalmLife.HindUp,   "Trans_Stand_to_StandHind", BearCalmLife.HindLook),
         new Action(BearCalmLife.HindLook, "StandHind_Idle_02",        BearCalmLife.HindDown, 4.0f),
         new Action(BearCalmLife.HindDown, "Trans_StandHind_to_Stand", Locomotion, 2.4f),
+        // Turns the body ~90 deg, stepping (2.67 s = ~3.4 s in the game). The turn is in the pose:
+        // the hand-over to Locomotion is INSTANT (blend 0) - in that frame BearCalmLife turns
+        // the GameObject by the same angle, so nothing jumps (move 11, 10.12).
+        new Action(BearCalmLife.TurnL,    "Trans_TurnL",              Locomotion, 0f, 0f),
+        new Action(BearCalmLife.TurnR,    "Trans_TurnR",              Locomotion, 0f, 0f),
     };
 
     [MenuItem("Tools/Bear/Setup Calm")]
@@ -155,9 +163,9 @@ public static class BearCalmSetup
 
             AnimatorStateTransition transition = from.AddTransition(to);
             transition.hasExitTime = true;
-            transition.exitTime = ExitTime((AnimationClip)from.motion, action.endAt);
+            transition.exitTime = ExitTime((AnimationClip)from.motion, action.endAt, action.blend);
             transition.hasFixedDuration = true;
-            transition.duration = Blend;
+            transition.duration = action.blend;
         }
 
         EditorUtility.SetDirty(controller);
@@ -169,12 +177,12 @@ public static class BearCalmSetup
     }
 
     // The blend into the next state ends exactly at endAt (0 = the clip's end).
-    private static float ExitTime(AnimationClip clip, float endAt)
+    private static float ExitTime(AnimationClip clip, float endAt, float blend)
     {
         if (clip == null || clip.length <= 0f)
             return 0.9f;
         float end = endAt > 0f ? Mathf.Min(endAt, clip.length) : clip.length;
-        return Mathf.Clamp((end - Blend) / clip.length, 0.05f, 0.99f);
+        return Mathf.Clamp((end - blend) / clip.length, 0.05f, 0.99f);
     }
 
     // All clips of the model file the controller's clips come from, by name.

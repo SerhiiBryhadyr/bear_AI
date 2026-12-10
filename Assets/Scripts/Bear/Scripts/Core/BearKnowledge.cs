@@ -448,6 +448,21 @@ public class BearKnowledge : MonoBehaviour
     }
 
     // ---------------------------------------------------------------
+    // 09_Bushes p. 6 (10.12, D-105): the bear RECOGNISED a man by ear -
+    // a rustle that goes on through the forest (BearBrain decides when).
+    // It knows only the area (p. 5), not the point -> mode Knows, and
+    // BearBrain sends it stalking. A rustle never makes it attack.
+    // ---------------------------------------------------------------
+    public void KnowByRustle(Vector3 soundPosition, float distance, float loudness, string reason)
+    {
+        if (IsIgnoringPlayer || Mode == KnowledgeMode.Knows)
+            return;
+
+        RegisterRustleArea(soundPosition, distance, loudness);
+        SetMode(KnowledgeMode.Knows, "recognised by ear: " + reason);
+    }
+
+    // ---------------------------------------------------------------
     // The bear SEES the player moving away from it faster than minSpeed
     // (canon 03: "the player runs from the bear -> chase").
     // ---------------------------------------------------------------

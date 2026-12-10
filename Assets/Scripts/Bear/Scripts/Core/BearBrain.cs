@@ -62,6 +62,26 @@ public class BearBrain : MonoBehaviour
     [Tooltip("This many seconds without rustle -> the bear forgets the hearings.")]
     public float rustleForgetTime = 10f;
 
+    [Header("Interest scale for a rustle (09_Bushes p. 6, D-105, 10.12)")]
+    [Tooltip("09 p. 6 (10.12): points decide what the bear does about a bush rustle in mode Unknown - 1: stands and listens, 2: goes to check walking, 3+: light trot; a rustle that goes on during a check -> it recognises a man by ear -> stalking. Off - the 9.12 rule above (listens, checks on the 2nd hearing or after Good Listen Time).")]
+    public bool interestScale = true;
+    [Tooltip("A rustle this long (s) without a pause counts 2 instead of 1.")]
+    public float longRustle = 1f;
+    [Tooltip("A pause longer than this (s) = a new hearing.")]
+    public float hearingGap = 0.5f;
+    [Tooltip("+1: again from about the same place - closer than this (m) to the last hearing...")]
+    public float samePlaceDistance = 10f;
+    [Tooltip("...and within this many seconds.")]
+    public float samePlaceTime = 10f;
+    [Tooltip("Paces of the check (m/s). Walk = the bear's normal speed.")]
+    public float fastWalkPace = 2.8f;
+    public float trotPace = 5.5f;
+    [Tooltip("Recognises a man by ear (-> stalking): this many hearings during one check...")]
+    public int recogniseHearings = 3;
+    [Tooltip("...or the rustle has moved this far (m) from the first one of the check.")]
+    public float recogniseDistance = 10f;
+    public bool logInterest = true;
+
     [Header("Close encounter (D-75)")]
     [Tooltip("Heard him very close (D-19) and SAW him within this many seconds -> still a first sight for the close encounter.")]
     public float heardThenSawWindow = 1.5f;
@@ -87,6 +107,22 @@ public class BearBrain : MonoBehaviour
     private float rustleHearingStart;
     private float lastRustleTime = -999f;
     private bool listenLogged;
+
+    // 09_Bushes p. 6 (10.12): the interest scale.
+    private int interestHearings;                       // hearings in this episode (~10 s of silence ends it)
+    private float lastRustleEvent = -999f;
+    private float hearingStart;
+    private Vector3 hearingPosition;                    // where the current hearing began
+    private int repeatBonus;                            // +1: the same place again
+    private bool hearingListened;                       // this hearing already made it listen
+    private bool checking;                              // InvestigateSound because of a rustle
+    private int checkStartScore;
+    private int checkHearings;                          // new hearings during the check
+    private Vector3 checkFirstPosition;
+    private float rustlePace = -1f;                     // for HandleSoundClue: the pace of the check
+
+    // 08_Bear_Head p. 5.1 (10.12): it stands and listens to a rustle - BearCalmLife may rear up.
+    public event System.Action<Vector3> ListensToRustle;
 
     // ---------------------------------------------------------------
     // Setup: find components, subscribe to BearKnowledge events.
@@ -198,9 +234,18 @@ public class BearBrain : MonoBehaviour
         if (investigationSystem == null || investigateSoundState == null)
             return;
 
-        // 09_Bushes p. 6 (9.12): a bush rustle in calm - first it listens.
-        if (rustleReaction && soundEvent.Type == SoundType.Rustle && !RustleMakesItGo(soundEvent))
-            return;
+        // 09_Bushes p. 6: a bush rustle - 10.12 the interest scale; off - the 9.12 rule.
+        rustlePace = -1f;
+        if (rustleReaction && soundEvent.Type == SoundType.Rustle)
+        {
+            if (interestScale)
+            {
+                if (!RustleInterest(soundEvent))
+                    return;
+            }
+            else if (!RustleMakesItGo(soundEvent))
+                return;
+        }
 
         if (bearAI.StateMachine.CurrentState == BearState.InvestigateSound)
         {
@@ -230,6 +275,137 @@ public class BearBrain : MonoBehaviour
         // so the point is given after the switch.
         bearAI.StateMachine.ChangeState(BearState.InvestigateSound);
         investigateSoundState.SetInvestigationPoint(point);
+        if (rustlePace >= 0f)
+            investigateSoundState.SetPace(rustlePace);      // 09_Bushes p. 6 (10.12)
+    }
+
+    // ---------------------------------------------------------------
+    // 09_Bushes p. 6 (10.12, D-105): the INTEREST SCALE for a bush
+    // rustle in mode Unknown. The points add up, so the bear is alive,
+    // not scripted - the more "for", the faster it goes to look:
+    //   rustle < 1 s - 1, 1 s and longer without pauses - 2;
+    //   again from the same place (<= 10 m, <= 10 s) - +1;
+    //   it searches the player (SearchLastKnown) - +2;
+    //   already checking a rustle - +1 for each new hearing;
+    //   Medium / Angry - +1 / +2.
+    //   1 -> stands and listens (Idle, the head to the sound);
+    //   2 -> checks walking; 3+ -> light trot (while checking: walk ->
+    //   fast walk -> trot). During a check the 3rd hearing, or the
+    //   rustle moving 10 m away from the first one -> it is a man:
+    //   recognised by ear -> mode Knows (area only) -> stalking.
+    // ~10 s of silence -> it forgets. true = go / re-target the check.
+    // ---------------------------------------------------------------
+    private bool RustleInterest(SoundEvent soundEvent)
+    {
+        float now = Time.time;
+        BearState current = bearAI.StateMachine.CurrentState;
+
+        if (now - lastRustleEvent > rustleForgetTime)
+        {
+            interestHearings = 0;                           // a new episode
+            checking = false;
+        }
+        if (checking && current != BearState.InvestigateSound)
+            checking = false;                               // the check is over (or another state took over)
+
+        // A new hearing: after a pause.
+        if (now - lastRustleEvent > hearingGap)
+        {
+            bool samePlace = interestHearings > 0 && now - hearingStart <= samePlaceTime &&
+                             Vector3.Distance(soundEvent.Position, hearingPosition) <= samePlaceDistance;
+            repeatBonus = samePlace ? 1 : 0;
+            interestHearings++;
+            hearingStart = now;
+            hearingPosition = soundEvent.Position;
+            hearingListened = false;
+
+            if (checking)
+            {
+                checkHearings++;
+                float pace = PaceFor(checkStartScore + checkHearings, true);
+                investigateSoundState.SetPace(pace);
+                Interest("+1 new hearing while checking -> " + (checkStartScore + checkHearings) + ": " + PaceName(pace), soundEvent);
+            }
+        }
+        lastRustleEvent = now;
+
+        float distance = Vector3.Distance(transform.position, soundEvent.Position);
+
+        // Checking: a man? (3rd hearing of the check, or the rustle moved 10 m.)
+        if (checking)
+        {
+            float moved = Vector3.Distance(soundEvent.Position, checkFirstPosition);
+            string why = 1 + checkHearings >= recogniseHearings ? "hearing #" + (1 + checkHearings) + " during the check"
+                       : moved >= recogniseDistance ? "the rustle moved " + moved.ToString("F0") + " m"
+                       : null;
+            if (why != null)
+            {
+                Interest("RECOGNISED a man by ear (" + why + ") -> stalking", soundEvent);
+                checking = false;
+                interestHearings = 0;
+                knowledge.KnowByRustle(soundEvent.Position, distance, soundEvent.Loudness, why);
+                return false;
+            }
+
+            rustlePace = PaceFor(checkStartScore + checkHearings, true);
+            return true;                                    // re-target (HandleSoundClue: not too often)
+        }
+
+        // Not checking yet: the points of this hearing.
+        float heardFor = now - hearingStart;
+        int score = (heardFor >= longRustle ? 2 : 1) + repeatBonus;
+        if (current == BearState.SearchLastKnown)
+            score += 2;
+        BearMoodLevel level = mood != null ? mood.Level : BearMoodLevel.Good;
+        if (level == BearMoodLevel.Medium) score += 1;
+        if (level == BearMoodLevel.Angry) score += 2;
+
+        if (score <= 1)
+        {
+            // Listens: stands, the head to the sound (BearKnowledge turned it).
+            if (current == BearState.Patrol)
+                bearAI.StateMachine.ChangeState(BearState.Idle);
+            if (!hearingListened)
+            {
+                hearingListened = true;
+                Interest("1 (short) - LISTENS, " + distance.ToString("F0") + " m", soundEvent);
+                if (current == BearState.Patrol || current == BearState.Idle)
+                    ListensToRustle?.Invoke(soundEvent.Position);
+            }
+            return false;
+        }
+
+        checking = true;
+        checkStartScore = score;
+        checkHearings = 0;
+        checkFirstPosition = soundEvent.Position;
+        rustlePace = PaceFor(score, false);
+        Interest(score + " (" + (heardFor >= longRustle ? "long" : "short") + (repeatBonus > 0 ? ", same place" : "") +
+                 (current == BearState.SearchLastKnown ? ", searching" : "") + (level != BearMoodLevel.Good ? ", " + level : "") +
+                 ") - goes to check: " + PaceName(rustlePace) + ", " + distance.ToString("F0") + " m", soundEvent);
+        return true;
+    }
+
+    // Good (09 p. 6): 2 - walk, 3+ - light trot; while checking: walk -> fast walk -> trot.
+    // Medium / Angry - the same table with their extra points (pencil, until 07 describes them).
+    private float PaceFor(int score, bool whileChecking)
+    {
+        if (score <= 2)
+            return 0f;
+        if (whileChecking && score == 3)
+            return fastWalkPace;
+        return trotPace;
+    }
+
+    private string PaceName(float pace)
+    {
+        return pace <= 0f ? "walk" : pace < trotPace ? "fast walk " + pace.ToString("F1") + " m/s" : "light trot " + pace.ToString("F1") + " m/s";
+    }
+
+    private void Interest(string text, SoundEvent soundEvent)
+    {
+        if (logInterest)
+            Debug.Log("[Brain] rustle interest " + text + " (radius " + soundEvent.Loudness.ToString("F0") + " m, 09_Bushes p. 6)");
     }
 
     // ---------------------------------------------------------------

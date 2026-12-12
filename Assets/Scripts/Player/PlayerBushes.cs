@@ -25,6 +25,10 @@ using UnityEngine;
 //    (0.4 + 0.6 x depth) instead of x depth (softDepth): passing a bush
 //    near its edge is heard too (walk at depth 0.4: ~38 m, not 16). Footsteps
 //    (PlayerFootsteps) stay as they are - the rustle comes on top.
+//    11.12 (09 p. 4, replaces 10.12): radii 90 / 50 / 30 / 12 / 4 m - the
+//    middle between 10.12 and 7.12 (right-click -> "Rustle radii 11.12":
+//    marks the scene changed; does nothing in Play). The radii in use are
+//    logged once at the start of Play.
 //    What the bear makes of it: BearHearing (no state multiplier),
 //    BearKnowledge (area by clarity), BearBrain (listens in calm).
 // 4. SOUND FOR THE PLAYER (p. 7): rustle clips one after another while he
@@ -54,12 +58,12 @@ public class PlayerBushes : MonoBehaviour
     [Header("2. Rustle the bear hears (09_Bushes p. 4)")]
     [Tooltip("Off - bushes are silent for the bear (before 9.12).")]
     public bool rustle = true;
-    [Tooltip("Hearing radius (m) in the middle of a bush, x depth. 10.12: 100 / 60 / 35 / 15 / 5 (right-click the component -> Rustle radii 10.12).")]
-    public float runRustle = 100f;
-    public float walkRustle = 60f;
-    public float backWalkRustle = 35f;      // S
-    public float backStepRustle = 15f;      // S + Shift, A / D + Shift
-    public float crouchRustle = 5f;
+    [Tooltip("Hearing radius (m) in the middle of a bush, x depth. 11.12: 90 / 50 / 30 / 12 / 4 (right-click the component -> Rustle radii 11.12, outside Play, then save the scene).")]
+    public float runRustle = 90f;
+    public float walkRustle = 50f;
+    public float backWalkRustle = 30f;      // S
+    public float backStepRustle = 12f;      // S + Shift, A / D + Shift
+    public float crouchRustle = 4f;
     [Tooltip("10.12 (09 p. 4): radius x (depthFloor + (1 - depthFloor) x depth) - the edge of a bush is heard too. Off - radius x depth (before 10.12).")]
     public bool softDepth = true;
     [Range(0f, 1f)] public float depthFloor = 0.4f;
@@ -170,6 +174,12 @@ public class PlayerBushes : MonoBehaviour
             Debug.LogWarning("[Bush] no BearHearing in the scene - nobody hears the rustle.");
         if (playerSound && (rustleClips == null || rustleClips.Length == 0))
             Debug.LogWarning("[Bush] Rustle Clips are empty - no rustle sound for the player (drag BushBrush_01-04).");
+
+        // 11.12: which radii this Play really uses (the scene may keep old ones).
+        Debug.Log("[Bush] radii in use: run " + runRustle + ", walk " + walkRustle + ", back " + backWalkRustle +
+                  ", careful " + backStepRustle + ", crouch " + crouchRustle + " m" +
+                  (softDepth ? " x (" + depthFloor + " + " + (1f - depthFloor) + " x depth)" : " x depth") +
+                  (rustle ? "" : " - RUSTLE IS OFF"));
     }
 
     private void OnDisable()
@@ -381,6 +391,37 @@ public class PlayerBushes : MonoBehaviour
         softDepth = true;
         depthFloor = 0.4f;
         Debug.Log("[Bush] rustle radii 10.12: run 100, walk 60, back 35, careful 15, crouch 5 m, x (0.4 + 0.6 x depth). Save the scene.");
+    }
+
+    // 11.12 (09 p. 4, replaces 10.12): the middle between 10.12 and 7.12.
+    // Unlike the 10.12 menu it marks the scene as changed (*): the 10.12 one
+    // did not, Cmd+S saved nothing and the old numbers came back. In Play it
+    // does nothing - values changed in Play are lost after Stop.
+    [ContextMenu("Rustle radii 11.12")]
+    private void SetRadii1112()
+    {
+        if (Application.isPlaying)
+        {
+            Debug.LogWarning("[Bush] Rustle radii 11.12: not in Play - values set in Play are lost after Stop. Stop Play and run it again.");
+            return;
+        }
+#if UNITY_EDITOR
+        UnityEditor.Undo.RecordObject(this, "Rustle radii 11.12");
+#endif
+        runRustle = 90f;
+        walkRustle = 50f;
+        backWalkRustle = 30f;
+        backStepRustle = 12f;
+        crouchRustle = 4f;
+        softDepth = true;
+        depthFloor = 0.4f;
+#if UNITY_EDITOR
+        UnityEditor.EditorUtility.SetDirty(this);
+        UnityEditor.PrefabUtility.RecordPrefabInstancePropertyModifications(this);
+        if (gameObject.scene.IsValid())
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(gameObject.scene);
+#endif
+        Debug.Log("[Bush] rustle radii 11.12: run 90, walk 50, back 30, careful 12, crouch 4 m, x (0.4 + 0.6 x depth). The scene is marked changed (*) - save it (Cmd+S).");
     }
 
     private float ModeRadius(MoveMode mode)

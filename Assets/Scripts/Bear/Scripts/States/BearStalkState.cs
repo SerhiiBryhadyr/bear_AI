@@ -241,6 +241,16 @@ public class BearStalkState : BearStateBehaviour
     [Tooltip("07 p. 1d 'impatience' (29.11): it sees him stand still this long (s) - no endless staring: it steps out and starts the face-off itself.")]
     public float impatienceTime = 12f;
 
+    [Header("07 p. 7a 'found him close' (11.12, D-112)")]
+    [Tooltip("07 p. 7a: searching / checking with its eyes, it finds him unnoticed and still within Close Find Range - it does not walk off to a far hiding place. Within Close Find Face Off - the face-off at once (it cannot just walk past him); farther - it stays, head on him, keeps him in mind while he is quiet, impatience counts all that time. Off - as before 11.12 (test 11.12: found at 3 m -> hid 16 m away -> lost him -> back, three times).")]
+    public bool closeFindHold = true;
+    [Tooltip("07 p. 7a: found him this close (m) - it holds instead of hiding far away.")]
+    public float closeFindRange = 10f;
+    [Tooltip("07 p. 7a: closer than this (m) - the face-off at once.")]
+    public float closeFindFaceOff = 4f;
+    [Tooltip("07 p. 7a: he moves faster than this (m/s, seen) - he walks: the hold ends, the usual stalking follows him.")]
+    public float closeFindMoveSpeed = 0.5f;
+
     [Header("Confident bear (D-83, 25.11)")]
     [Tooltip("Good: it believes he saw it closer than this (m) -> it does not slip away: stands its ground, face-off from a distance (harmless for him). Medium / Angry - encounterDistance as before.")]
     public float goodFaceOffDistance = 35f;
@@ -409,6 +419,13 @@ public class BearStalkState : BearStateBehaviour
     private float hideReadUntil = -1f;      // in cover: reads him until then
     private float peekStart;                // 29.11: the peek must not hang
     private float stillFor;                 // 07 p. 1d: it sees him stand still this long (s)
+    private bool closeHolding;              // 07 p. 7a: found him close - stays and watches
+    private bool closeStepping;             // 07 p. 7a: impatient, does not see him - goes to the place
+    private bool closeStepSet;
+    private float closeHoldFor;             // 07 p. 7a: impatience while it holds (s)
+    private Vector3 closeHoldPlace;         // 07 p. 7a: where he was when found
+    private float lastSearchAt = -999f;     // 07 p. 7a: the last frame it was searching / checking
+    private float lastCloseFindCall = -999f;
     private float farUntil = -999f;         // 07 p. 8 (30.11): after a meeting 2+ it keeps far until then
     private float farMin;
     private float farGrantedAt = -999f;     // when the far phase began (it governs the pause after that meeting)
@@ -642,6 +659,11 @@ public class BearStalkState : BearStateBehaviour
             return;
         }
 
+        // 07 p. 7a (11.12, D-112): found him close while searching - no walk-off,
+        // no loop. Off / not this situation -> as before.
+        if (closeFindHold && UpdateCloseFind(distance))
+            return;
+
         // 07 p. 8 (1.12): the far phase - he walks at it unseen -> it steps aside (off / not the far phase -> as before).
         if (Time.time < farUntil && farDodge)
         {
@@ -792,6 +814,123 @@ public class BearStalkState : BearStateBehaviour
 
         faceOff.Begin(distance, why);
         ChangeState(BearState.FaceOff);
+    }
+
+    // ---------------------------------------------------------------
+    // 07 p. 7a 'found him close' (11.12, D-112). Searching / checking with
+    // its eyes, it finds him within closeFindRange, still and unnoticed:
+    //   <= closeFindFaceOff - the face-off at once (it cannot walk past him);
+    //   farther - it stays where it is and faces him (head on him, D-98),
+    //   keeps him in mind while he is quiet; impatience counts all that time:
+    //   impatienceTime -> the face-off; it does not see him at that moment -
+    //   it walks to the place (sees him on the way -> face-off, nobody -> search).
+    // He moves (seen moving / away from the place, or heard) -> the hold
+    // ends, the usual stalking. Returns true while it holds (Update stops).
+    // ---------------------------------------------------------------
+    private bool UpdateCloseFind(float distance)
+    {
+        // The state was off for a while (a face-off, another state) - start clean.
+        if (Time.time - lastCloseFindCall > 0.5f && (closeHolding || closeStepping))
+            EndCloseHold(null);
+        lastCloseFindCall = Time.time;
+
+        if (!closeHolding)
+        {
+            if (searching || checkingLastSeen)
+            {
+                lastSearchAt = Time.time;                   // the search ends in UpdateSearch later this frame
+                return false;
+            }
+
+            bool good = mood == null || mood.Level == BearMoodLevel.Good;    // Medium / Angry - not described yet
+            bool justFound = Time.time - lastSearchAt < 0.5f && Knowledge.IsSeeingPlayer;
+            if (!good || !justFound || distance > closeFindRange || SeenByPlayer() || Knowledge.BelievesNoticed)
+                return false;
+            if (Flat(Knowledge.LastKnownVelocity).magnitude >= closeFindMoveSpeed)
+                return false;                               // he walks - the usual stalking follows him
+
+            lastSearchAt = -999f;
+            if (distance <= closeFindFaceOff)
+            {
+                Debug.Log("[Stalk] FOUND HIM CLOSE: " + distance.ToString("F1") + " m, he did not see it - it cannot just walk past him: face-off (07 p. 7a)");
+                ToFaceOff(distance, "found him point-blank, " + distance.ToString("F1") + " m (07 p. 7a)");
+                return true;
+            }
+
+            closeHolding = true;
+            closeStepping = false;
+            closeStepSet = false;
+            closeHoldFor = 0f;
+            closeHoldPlace = Knowledge.LastSeenPosition;
+            Knowledge.SetLoseContactTime(Mathf.Max(stalkLoseContactTime, impatienceTime + 10f));
+            Debug.Log("[Stalk] FOUND HIM CLOSE: " + distance.ToString("F1") + " m, he is still and did not see it - it stays, head on him, keeps him in mind; face-off after " +
+                      impatienceTime.ToString("F0") + " s (07 p. 7a)");
+        }
+
+        // He moves: seen walking / away from the place, or heard (steps, rustle).
+        bool seenMoving = Knowledge.IsSeeingPlayer &&
+                          (Flat(Knowledge.LastKnownVelocity).magnitude >= closeFindMoveSpeed ||
+                           FlatDistance(Knowledge.LastSeenPosition, closeHoldPlace) > 2f);
+        bool heard = Knowledge.TimeSinceHeard < 0.3f;
+        if (seenMoving || heard)
+        {
+            EndCloseHold(seenMoving ? "he moves - the usual stalking" : "it hears him move - the usual stalking");
+            return false;
+        }
+
+        closeHoldFor += Time.deltaTime;
+        Vector3 look = closeHoldPlace + Vector3.up * PlayerChestHeight();
+
+        if (closeHoldFor >= impatienceTime)
+        {
+            if (Knowledge.IsSeeingPlayer)
+            {
+                float d = FlatDistance(Knowledge.LastSeenPosition, transform.position);
+                EndCloseHold(null);
+                Debug.Log("[Stalk] CLOSE: impatient - he has been still " + impatienceTime.ToString("F0") + " s - it steps out: face-off (07 p. 7a)");
+                ToFaceOff(d, "impatient - found him close, he stayed still " + impatienceTime.ToString("F0") + " s (07 p. 7a)");
+                return true;
+            }
+            if (!closeStepping)
+            {
+                closeStepping = true;
+                Debug.Log("[Stalk] CLOSE: impatient, but it does not see him now - walks to the place (07 p. 7a)");
+            }
+        }
+
+        if (closeStepping)
+        {
+            if (FlatDistance(transform.position, closeHoldPlace) < 2.5f)
+            {
+                EndCloseHold("nobody at the place - back to searching with its eyes");
+                return false;
+            }
+            vision.SetLookTarget(look);
+            Movement.SetSpeed(WalkSpeed(false, false));
+            if (!closeStepSet)
+            {
+                Movement.MoveTo(closeHoldPlace);
+                closeStepSet = true;
+                destinationSet = false;                     // the usual stalking plans its own way afterwards
+            }
+            return true;
+        }
+
+        StandAndFace(closeHoldPlace);
+        vision.SetLookTarget(look);
+        return true;
+    }
+
+    private void EndCloseHold(string why)
+    {
+        if (why != null)
+            Debug.Log("[Stalk] CLOSE over: " + why + " (07 p. 7a)");
+        closeHolding = false;
+        closeStepping = false;
+        closeStepSet = false;
+        closeHoldFor = 0f;
+        destinationSet = false;
+        Knowledge.SetLoseContactTime(stalkLoseContactTime);
     }
 
     private bool PlayerComesToMe()

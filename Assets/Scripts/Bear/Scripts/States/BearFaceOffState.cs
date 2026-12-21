@@ -139,6 +139,18 @@ public class BearFaceOffState : BearStateBehaviour
     public float approachAttackSpeed = 1f;
     [Tooltip("...and only after he really got this much closer (m) walking toward it: turning around on the move is no reason to attack (11.11).")]
     public float approachGain = 2f;
+
+    [Header("07 p. 8 'comes at the bear - pressure' (21.12, D-121)")]
+    [Tooltip("Good, meetings 2+: it sums how far he came at it in this meeting - only his own moves toward it (small steps too), backing subtracts, its own steps do not count, only while it sees him; counted even while an action plays (test 21.12: he walked 19 -> 14 m during its rear-up - no answer). Off - as before 21.12.")]
+    public bool approachCounting = true;
+    [Tooltip("He came this far at it (m) -> threat level 1 (angry stance, huff).")]
+    public float approachLevel1 = 1.5f;
+    [Tooltip("He came this far at it (m) -> threat level 2 (paw slam + roar).")]
+    public float approachLevel2 = 3f;
+    [Tooltip("He came this far at it (m) -> the lunge + sharp roar, the last warning (07 p. 6); a playing action is cut.")]
+    public float approachWarnAt = 4f;
+    [Tooltip("After any last warning he came this much closer (m) -> attack (07 p. 6).")]
+    public float approachAttackAfterWarn = 2f;
     [Tooltip("Backing away (S or S+Shift) this long (s) = 'he has backed away': turning away after it is not a bluff. Standing does not count.")]
     public float backedAwayTime = 1f;
     [Range(0f, 1f)] public float goodMercy = 0.95f;
@@ -384,6 +396,13 @@ public class BearFaceOffState : BearStateBehaviour
     private bool hearingBoosted;
     private int finds;                  // Medium: found him again after losing him
     private float memoryEnd;
+    private float approachSum;          // 21.12: m he came at it in this meeting
+    private float approachSinceWarn;    // 21.12: m after the last warning
+    private Vector3 approachLastPos;
+    private bool approachHasPos;
+    private bool approachWarnSeen;      // 21.12: the warning that starts the 2 m count
+    private int approachLevelSaid;      // 21.12: the level already logged
+    private float approachPhaseStart = -999f;
     private float approachFrom = -1f;   // distance when he started walking toward the bear (-1 = he does not)
     private float releaseAt;            // Good: lets him go at this distance
     private float escapeDeadline;       // Medium: must be hidden by then
@@ -699,11 +718,16 @@ public class BearFaceOffState : BearStateBehaviour
         if (Mood == BearMoodLevel.Good && (!impatient || goodStep != GoodStep.Reading) && !pressing && UpdateGoodFirst(act, player, distance))
             return;
 
+        // 07 p. 8 (21.12, D-121): he comes at it step by step - counted even
+        // while an action plays. Off - as before.
+        if (UpdateApproach(distance))
+            return;
+
         // What the player sees (D-76). An action is never cut (25.11):
         // every decision below waits until it ends.
         if (display != null)
         {
-            display.Tick(WantedLevel(act, distance), distance, player);
+            display.Tick(WithApproach(WantedLevel(act, distance)), distance, player);
             if (display.IsBusy)
                 return;
         }
@@ -2644,6 +2668,99 @@ public class BearFaceOffState : BearStateBehaviour
             approachFrom = distance;
 
         return approachFrom - distance >= approachGain;
+    }
+
+    // ---------------------------------------------------------------
+    // 07 p. 8 'comes at the bear - pressure' (21.12, D-121). Good,
+    // meetings 2+: the sum of his own moves toward the bear in this
+    // meeting (small steps too; backing subtracts; its steps do not
+    // count; only while it sees him). 4 m -> the lunge + roar, the last
+    // warning (p. 6; a playing action is cut - it answers him at once);
+    // after any last warning 2 m more -> attack. Returns true when it acted.
+    // ---------------------------------------------------------------
+    private bool UpdateApproach(float distance)
+    {
+        if (!approachCounting || Mood != BearMoodLevel.Good || !impatient || phase != Phase.FaceOff || Knowledge.Player == null)
+        {
+            approachHasPos = false;
+            return false;
+        }
+
+        if (Mathf.Abs(phaseStart - approachPhaseStart) > 0.01f)    // a new face-off - count from zero
+        {
+            approachPhaseStart = phaseStart;
+            approachSum = 0f;
+            approachSinceWarn = 0f;
+            approachHasPos = false;
+            approachWarnSeen = warned;
+            approachLevelSaid = 0;
+        }
+
+        if (!Knowledge.IsSeeingPlayer)
+        {
+            approachHasPos = false;                         // it counts only what it sees
+            return false;
+        }
+
+        Vector3 pos = Knowledge.Player.position;
+        if (approachHasPos)
+        {
+            Vector3 toBear = Flat(transform.position - pos);
+            if (toBear.sqrMagnitude > 0.01f)
+            {
+                float toward = Vector3.Dot(Flat(pos - approachLastPos), toBear.normalized);   // + toward it, - away
+                approachSum = Mathf.Max(0f, approachSum + toward);
+                approachSinceWarn = Mathf.Max(0f, approachSinceWarn + toward);
+            }
+        }
+        approachLastPos = pos;
+        approachHasPos = true;
+
+        if (warned && !approachWarnSeen)
+        {
+            approachWarnSeen = true;                        // any last warning (the lunge after the window too)
+            approachSinceWarn = 0f;
+        }
+
+        if (!warned)
+        {
+            int level = approachSum >= approachLevel2 ? 2 : approachSum >= approachLevel1 ? 1 : 0;
+            if (level > approachLevelSaid)
+            {
+                approachLevelSaid = level;
+                Log("he came " + approachSum.ToString("F1") + " m at it in this meeting - threat level " + level + " (07 p. 8, D-121)");
+            }
+
+            if (approachSum < approachWarnAt)
+                return false;
+
+            if (display != null && display.IsBusy)
+                display.Abort();                            // it answers him at once, not after rearing up
+            ComesAtIt("he came " + approachSum.ToString("F1") + " m at it in meeting " + meetingNo + " (07 p. 8, D-121)");
+            approachWarnSeen = true;
+            approachSinceWarn = 0f;
+            return true;
+        }
+
+        if (approachSinceWarn < approachAttackAfterWarn)
+            return false;
+
+        if (display != null && display.IsBusy)
+            display.Abort();
+        ComesAtIt("he came " + approachSinceWarn.ToString("F1") + " m closer (meeting " + meetingNo + ", 07 p. 8, D-121)");
+        return true;
+    }
+
+    // 21.12 (D-121): before the last warning his steps at it raise the level.
+    private int WithApproach(int wanted)
+    {
+        if (!approachCounting || !impatient || warned || Mood != BearMoodLevel.Good || wanted < 0)
+            return wanted;
+        if (approachSum >= approachLevel2)
+            return Mathf.Max(wanted, 2);
+        if (approachSum >= approachLevel1)
+            return Mathf.Max(wanted, 1);
+        return wanted;
     }
 
     private void Repath(Vector3 point)

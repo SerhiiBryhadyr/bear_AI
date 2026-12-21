@@ -21,6 +21,9 @@ using UnityEngine;
 //    through PlayerBehaviorTracker.IsLookingAtBear).
 //
 // Runs before BearKnowledge, so the bear reads a fresh fact each frame.
+//
+// 21.12 diagnosis "Log Look Debug" (off = old behaviour): while the camera
+// looks at the bear, once a second logs what cuts the rays ([LookDebug]).
 // =====================================================================
 [DefaultExecutionOrder(-60)]
 public class PlayerSightOfBear : MonoBehaviour
@@ -61,6 +64,10 @@ public class PlayerSightOfBear : MonoBehaviour
     [Header("Debug")]
     [Tooltip("Log when the player notices the bear / loses track of it.")]
     public bool logChanges = true;
+    [Tooltip("21.12 diagnosis: while the camera looks at the bear, once a second log what each ray to the bear meets ([LookDebug]). Off = the old behaviour.")]
+    public bool logLookDebug = false;
+    [Tooltip("[LookDebug] only while the camera is turned to the bear within this angle (deg).")]
+    public float lookDebugAngle = 25f;
 
     // --- Facts for other scripts ---
     public bool HasBear => bear != null;
@@ -75,6 +82,12 @@ public class PlayerSightOfBear : MonoBehaviour
     private float lastVisibleTime = -999f;
     private float noticeStartTime;
     private float bearSearchTimer;
+
+    // Log Look Debug (21.12)
+    private float lookDebugTimer;
+    private int lookDebugFrames;
+    private int lookDebugBlindFrames;
+    private static readonly string[] PointNames = { "head", "body", "rear" };
 
     // ---------------------------------------------------------------
     // Setup: camera, foliage layer, the bear.
@@ -118,6 +131,9 @@ public class PlayerSightOfBear : MonoBehaviour
         VisibleShare = MeasureVisibleShare();
         UpdateNoticing();
         UpdateWatching();
+
+        if (logLookDebug)
+            LogLookDebug();     // 21.12 diagnosis; off = old behaviour
     }
 
     // ---------------------------------------------------------------
@@ -200,6 +216,53 @@ public class PlayerSightOfBear : MonoBehaviour
     private void UpdateWatching()
     {
         IsWatchingBear = HasNoticedBear && Time.time - lastVisibleTime <= watchHoldTime;
+    }
+
+    // ---------------------------------------------------------------
+    // 21.12 diagnosis (Log Look Debug): the player stands and looks at the
+    // bear, but VisibleShare stays 0 - what cuts the rays? Once a second:
+    // in how many frames the share was 0, and for every point - in frame
+    // or not and what its ray meets (LineOfSight.DescribeRay). Reads only.
+    // ---------------------------------------------------------------
+    private void LogLookDebug()
+    {
+        Vector3 eye = playerCamera.transform.position;
+        float angle = Vector3.Angle(playerCamera.transform.forward, bear.GetPoint(1) - eye);
+
+        if (angle > lookDebugAngle)
+        {
+            lookDebugTimer = 0f;
+            lookDebugFrames = 0;
+            lookDebugBlindFrames = 0;
+            return;
+        }
+
+        lookDebugFrames++;
+        if (VisibleShare <= 0f)
+            lookDebugBlindFrames++;
+
+        lookDebugTimer += Time.deltaTime;
+        if (lookDebugTimer < 1f)
+            return;
+
+        var line = new System.Text.StringBuilder();
+        line.Append($"[LookDebug] {DistanceToBear:F1} m, camera {angle:F0} deg off the bear; last {lookDebugTimer:F1} s: " +
+                    $"share 0 in {lookDebugBlindFrames} of {lookDebugFrames} frames; now visible {VisibleShare * 100f:F0}%, " +
+                    $"progress {NoticeProgress:F2}");
+
+        for (int i = 0; i < BearBodyPoints.Count; i++)
+        {
+            Vector3 point = bear.GetPoint(i);
+            string frame = IsInFrame(point) ? "in frame" : "OUT of frame";
+            line.Append($"\n    {PointNames[i]}: {frame}, {pointVisibility[i] * 100f:F0}% - " +
+                        LineOfSight.DescribeRay(eye, point, bear.transform, transform, blockingLayers, foliageLayers));
+        }
+
+        Debug.Log(line.ToString());
+
+        lookDebugTimer = 0f;
+        lookDebugFrames = 0;
+        lookDebugBlindFrames = 0;
     }
 
     // ---------------------------------------------------------------

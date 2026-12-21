@@ -39,8 +39,21 @@ public class BearBodyPoints : MonoBehaviour
     [Tooltip("On: close distances count from the muzzle / the body and cover checks take the bear's height and length from these points. Off: old behaviour - from the root and the fixed numbers in the states.")]
     public bool useForChecks = true;
 
+    [Header("Fixed-shape body (21.12, D-120)")]
+    [Tooltip("Added ahead of the measured head point (the muzzle tip is ahead of the eyes), m.")]
+    public float fixedFrontPad = 0.3f;
+    [Tooltip("Added behind the measured rear point (the rump is behind the pelvis bone), m.")]
+    public float fixedRearPad = 0.3f;
+
     // States ask this before using the methods below.
     public bool Active => isActiveAndEnabled && useForChecks;
+
+    // 21.12 (D-120): the body as a fixed line along the bear's forward axis,
+    // measured once from the bones (Idle pose) - it does not jump when the
+    // head turns or an animation plays.
+    private bool shapeMeasured;
+    private float fixedFront;           // m ahead of the root
+    private float fixedRear;            // m behind the root
 
     private Transform eyes;
 
@@ -100,6 +113,45 @@ public class BearBodyPoints : MonoBehaviour
 
         float t = ab.sqrMagnitude > 0.0001f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
         return Vector3.Distance(p, a + ab * t);
+    }
+
+    // 21.12 (D-120): from the nearest point of the bear's FIXED-shape body
+    // (rear -> muzzle along its forward axis, measured once): close from
+    // any side, and it does not jump with the head or the animations.
+    public float DistanceFromFixedBody(Vector3 point)
+    {
+        if (!shapeMeasured)
+            MeasureShape();
+
+        Vector3 forward = Flat(transform.forward).normalized;
+        Vector3 root = Flat(transform.position);
+        Vector3 a = root + forward * fixedFront;
+        Vector3 b = root - forward * fixedRear;
+        Vector3 p = Flat(point);
+        Vector3 ab = b - a;
+
+        float t = ab.sqrMagnitude > 0.0001f ? Mathf.Clamp01(Vector3.Dot(p - a, ab) / ab.sqrMagnitude) : 0f;
+        return Vector3.Distance(p, a + ab * t);
+    }
+
+    // Measured once, half a second after the start (the Idle pose is on by then).
+    private void LateUpdate()
+    {
+        if (!shapeMeasured && Time.timeSinceLevelLoad > 0.5f)
+            MeasureShape();
+    }
+
+    private void MeasureShape()
+    {
+        Vector3 forward = Flat(transform.forward).normalized;
+        Vector3 root = transform.position;
+
+        fixedFront = Mathf.Max(0.3f, Vector3.Dot(Flat(GetPoint(0) - root), forward) + fixedFrontPad);
+        fixedRear = Mathf.Max(0f, -Vector3.Dot(Flat(GetPoint(2) - root), forward) + fixedRearPad);
+        shapeMeasured = true;
+
+        Debug.Log("[Body] fixed shape measured: " + fixedFront.ToString("F2") + " m ahead of the root, " +
+                  fixedRear.ToString("F2") + " m behind it (21.12, D-120)");
     }
 
     // How far the muzzle is ahead of the root (m).

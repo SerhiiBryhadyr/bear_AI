@@ -250,6 +250,8 @@ public class BearStalkState : BearStateBehaviour
     public float closeFindFaceOff = 4f;
     [Tooltip("07 p. 7a: he moves faster than this (m/s, seen) - he walks: the hold ends, the usual stalking follows him.")]
     public float closeFindMoveSpeed = 0.5f;
+    [Tooltip("21.12 (D-120): Close Find Range / Face Off count from the bear's fixed-shape body (BearBodyPoints), not from its centre (test 21.12: '4.5 m' from the centre = ~1.7 m from the muzzle - it stood 12 s instead of the face-off). Off - from the centre, as before.")]
+    public bool closeFindFromBody = true;
 
     [Header("Confident bear (D-83, 25.11)")]
     [Tooltip("Good: it believes he saw it closer than this (m) -> it does not slip away: stands its ground, face-off from a distance (harmless for him). Medium / Angry - encounterDistance as before.")]
@@ -661,7 +663,7 @@ public class BearStalkState : BearStateBehaviour
 
         // 07 p. 7a (11.12, D-112): found him close while searching - no walk-off,
         // no loop. Off / not this situation -> as before.
-        if (closeFindHold && UpdateCloseFind(distance))
+        if (closeFindHold && UpdateCloseFind(CloseFindDistance(player, distance)))
             return;
 
         // 07 p. 8 (1.12): the far phase - he walks at it unseen -> it steps aside (off / not the far phase -> as before).
@@ -814,6 +816,15 @@ public class BearStalkState : BearStateBehaviour
 
         faceOff.Begin(distance, why);
         ChangeState(BearState.FaceOff);
+    }
+
+    // 21.12 (D-120): 07 p. 7a measures from the bear's fixed-shape body,
+    // not from its centre. Off / no BearBodyPoints - from the centre.
+    private float CloseFindDistance(Vector3 player, float fromCentre)
+    {
+        if (!closeFindFromBody || !HasBodyPoints)
+            return fromCentre;
+        return bodyPoints.DistanceFromFixedBody(player);
     }
 
     // ---------------------------------------------------------------

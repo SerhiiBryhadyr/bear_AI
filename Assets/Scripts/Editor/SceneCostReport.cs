@@ -2,7 +2,8 @@
 // SceneCostReport - what the triangles are spent on (23.12)
 // ---------------------------------------------------------------------
 // Tools > Performance > Scene Cost Report (outside Play):
-// stands at the Main Camera and counts, for 100 / 230 / 450 m around it,
+// stands at the Main Camera and at every M mark of the newest recorder
+// report and counts, for 100 / 230 / 450 m around the point,
 // how many triangles every model costs with the LOD it has at its
 // distance: separate objects, Paint Trees and terrain grass.
 // All directions are counted (a frame sees about a quarter of it), so
@@ -18,6 +19,7 @@ using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
 using UnityEngine;
 
@@ -45,27 +47,37 @@ public static class SceneCostReport
             Debug.LogWarning("[Cost] run it outside Play");
             return;
         }
-        Camera cam = Camera.main;
+        Camera cam = PlayerCamera();
         if (cam == null)
         {
-            Debug.LogWarning("[Cost] no camera with the MainCamera tag");
+            Debug.LogWarning("[Cost] no enabled camera in the scene");
             return;
         }
 
-        costs = new Dictionary<string, Cost>();
         trisOfMesh = new Dictionary<int, long>();
-        Vector3 eye = cam.transform.position;
         // A LOD level is chosen by the height on the screen: size / distance * this
         float screen = QualitySettings.lodBias / (2f * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
+        List<Vector3> points = MarkedPoints();
+        points.Insert(0, cam.transform.position);
 
+        var text = new StringBuilder();
+        text.AppendLine("=== Scene cost (Tools > Performance > Scene Cost Report) ===");
+        text.AppendLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | camera '{cam.name}' | LOD bias {QualitySettings.lodBias.ToString("0.##", CultureInfo.InvariantCulture)}");
+        text.AppendLine("Triangles in ALL directions around the point, with the LOD for the distance; shadows are not counted.");
+        var heavy = new Dictionary<int, KeyValuePair<Mesh, string>>();
+        string terrains = "";
         try
         {
-            EditorUtility.DisplayProgressBar("Scene cost", "Objects", 0.1f);
-            CountObjects(eye, screen);
-            EditorUtility.DisplayProgressBar("Scene cost", "Terrain trees", 0.5f);
-            string terrains = CountTerrains(eye, screen);
-            EditorUtility.DisplayProgressBar("Scene cost", "Heavy models", 0.8f);
-            Write(eye, terrains);
+            for (int i = 0; i < points.Count; i++)
+            {
+                EditorUtility.DisplayProgressBar("Scene cost", $"Point {i + 1} of {points.Count}", (i + 0.3f) / points.Count);
+                costs = new Dictionary<string, Cost>();
+                CountObjects(points[i], screen);
+                terrains = CountTerrains(points[i], screen);
+                WritePoint(text, points[i], i == 0 ? "the camera in the scene" : "mark M" + i, heavy);
+            }
+            EditorUtility.DisplayProgressBar("Scene cost", "Heavy models", 0.95f);
+            WriteEnd(text, terrains, heavy);
         }
         finally
         {
@@ -73,6 +85,41 @@ public static class SceneCostReport
             costs = null;
             trisOfMesh = null;
         }
+    }
+
+    // The places where M was pressed in the newest recorder report
+    static List<Vector3> MarkedPoints()
+    {
+        var points = new List<Vector3>();
+        if (!Directory.Exists(PerfRecorder.ReportFolder))
+            return points;
+        string[] files = Directory.GetFiles(PerfRecorder.ReportFolder, "perf_*_report.txt");
+        if (files.Length == 0)
+            return points;
+        Array.Sort(files, StringComparer.Ordinal);
+        foreach (Match m in Regex.Matches(File.ReadAllText(files[files.Length - 1]),
+                     @"^M\d+ at .*camera \((-?\d+), (-?\d+), (-?\d+)\)", RegexOptions.Multiline))
+            if (points.Count < 5)
+                points.Add(new Vector3(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)));
+        return points;
+    }
+
+    // The player's camera: by the tag, else by the name, else any enabled one
+    // (the Main Camera of this scene has no MainCamera tag).
+    static Camera PlayerCamera()
+    {
+        if (Camera.main != null)
+            return Camera.main;
+        Camera any = null;
+        foreach (Camera c in UnityEngine.Object.FindObjectsByType<Camera>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
+        {
+            if (!c.enabled)
+                continue;
+            if (c.name == "Main Camera")
+                return c;
+            any = c;
+        }
+        return any;
     }
 
     // ---------------------------------------------------------------
@@ -319,7 +366,7 @@ public static class SceneCostReport
     // ---------------------------------------------------------------
     // The report.
     // ---------------------------------------------------------------
-    static void Write(Vector3 eye, string terrains)
+    static void WritePoint(StringBuilder text, Vector3 eye, string title, Dictionary<int, KeyValuePair<Mesh, string>> heavy)
     {
         CultureInfo inv = CultureInfo.InvariantCulture;
         var list = new List<Cost>(costs.Values);
@@ -328,37 +375,33 @@ public static class SceneCostReport
         foreach (Cost c in list)
             for (int i = 0; i < 3; i++) total[i] += c.Tris[i];
 
-        var text = new StringBuilder();
-        text.AppendLine("=== Scene cost (Tools > Performance > Scene Cost Report) ===");
-        text.AppendLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss} | camera {eye} | LOD bias {QualitySettings.lodBias.ToString("0.##", inv)}");
-        text.AppendLine("Triangles in ALL directions around the camera, with the LOD for the distance; shadows are not counted.");
-        text.AppendLine(string.Format(inv, "Total: 100 m - {0:0.0} M | 230 m - {1:0.0} M | 450 m - {2:0.0} M", total[0] / 1e6, total[1] / 1e6, total[2] / 1e6));
         text.AppendLine();
+        text.AppendLine($"=== {title}: {eye} ===");
+        text.AppendLine(string.Format(inv, "Total: 100 m - {0:0.0} M | 230 m - {1:0.0} M | 450 m - {2:0.0} M", total[0] / 1e6, total[1] / 1e6, total[2] / 1e6));
         text.AppendLine("full model | 100 m: count, M tris | 230 m: count, M tris | 450 m: count, M tris | kind | name");
-        for (int i = 0; i < list.Count && i < 70; i++)
+        for (int i = 0; i < list.Count && i < 40; i++)
         {
             Cost c = list[i];
             if (c.Count[2] == 0) continue;
             text.AppendLine(string.Format(inv, "{0,8} | {1,6} {2,7:0.00} | {3,6} {4,7:0.00} | {5,6} {6,7:0.00} | {7} | {8}",
                 c.FullTris, c.Count[0], c.Tris[0] / 1e6, c.Count[1], c.Tris[1] / 1e6, c.Count[2], c.Tris[2] / 1e6, c.Kind, c.Name));
+            if (i < 14 && c.Biggest != null && Tris(c.Biggest) >= 800)
+                heavy[c.Biggest.GetInstanceID()] = new KeyValuePair<Mesh, string>(c.Biggest, c.Name);
         }
-        string top = text.ToString();
+    }
 
+    static void WriteEnd(StringBuilder text, string terrains, Dictionary<int, KeyValuePair<Mesh, string>> heavy)
+    {
+        string top = text.ToString();
         text.AppendLine();
         text.AppendLine("=== Terrains ===");
         text.Append(terrains);
         text.AppendLine();
         text.AppendLine("=== Heavy models from inside ===");
-        var seen = new HashSet<int>();
-        int described = 0;
-        foreach (Cost c in list)
+        foreach (KeyValuePair<Mesh, string> h in heavy.Values)
         {
-            if (described >= 14) break;
-            if (c.Biggest == null || Tris(c.Biggest) < 4000 || !seen.Add(c.Biggest.GetInstanceID()))
-                continue;
-            described++;
-            try { text.Append(Describe(c.Biggest, c.Name)); }
-            catch (Exception e) { text.AppendLine(c.Name + ": not readable - " + e.Message); }
+            try { text.Append(Describe(h.Key, h.Value)); }
+            catch (Exception e) { text.AppendLine(h.Value + ": not readable - " + e.Message); }
         }
 
         string folder = PerfRecorder.ReportFolder;

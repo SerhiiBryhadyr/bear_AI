@@ -10,6 +10,7 @@
 //   2. Яскраві плями (місяць і його ореол на фото): усе, що яскравіше
 //      за Highlight Knee, м'яко стискається до Highlight Max. Небо можна
 //      висвітлити Exposure, а місяць не сліпитиме.
+//   3. Haze Full (24.12): 0 — вимкнено, все як раніше.
 // Use Lighting Fog Color вимкнено — колір серпанку береться з Haze Color.
 // Нижче горизонту — повністю колір серпанку (землю й так закриває рельєф).
 // =====================================================================
@@ -27,6 +28,7 @@ Shader "Skybox/Panoramic Haze"
         _HazeStrength ("Haze Strength", Range(0, 1)) = 1
         _HazeSoftness ("Haze Softness", Range(0.2, 4)) = 1.5
         _HazeBrightness ("Haze Brightness", Range(0, 3)) = 1
+        _HazeFull ("Haze Full up to (degrees, 0 = off)", Range(0, 30)) = 0
         [Toggle] _UseFogColor ("Use Lighting Fog Color", Float) = 1
         _HazeColor ("Haze Color (if fog color is off)", Color) = (0.12, 0.16, 0.21, 1)
 
@@ -53,7 +55,7 @@ Shader "Skybox/Panoramic Haze"
             half4 _Tint;
             half _Exposure;
             float _Rotation;
-            float _HazeHeight, _HazeStrength, _HazeSoftness, _HazeBrightness, _UseFogColor;
+            float _HazeHeight, _HazeStrength, _HazeSoftness, _HazeBrightness, _UseFogColor, _HazeFull;
             half4 _HazeColor;
             float _HighlightKnee, _HighlightMax;
 
@@ -123,6 +125,15 @@ Shader "Skybox/Panoramic Haze"
                 // 2. Серпанок: 1 на горизонті й нижче → 0 на висоті Haze Height
                 float horizon = saturate(1.0 - dir.y / sin(radians(_HazeHeight)));
                 float haze = pow(horizon, _HazeSoftness) * _HazeStrength;
+                // Haze Full > 0 (DrawDistances, 24.12): до цієї висоти небо повністю
+                // кольору туману — далекі гори зливаються з ним, — а далі плавно
+                // з обох боків сходить до Haze Height, без видимої лінії
+                if (_HazeFull > 0.0)
+                {
+                    float full = sin(radians(_HazeFull));
+                    float top = max(sin(radians(_HazeHeight)), full + 0.05);
+                    haze = (1.0 - smoothstep(full, top, dir.y)) * _HazeStrength;
+                }
                 half3 hazeColor = lerp(_HazeColor.rgb, unity_FogColor.rgb, _UseFogColor) * _HazeBrightness;
                 c = lerp(c, hazeColor, haze);
 

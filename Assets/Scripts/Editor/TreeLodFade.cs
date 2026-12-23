@@ -3,8 +3,13 @@
 // ---------------------------------------------------------------------
 // Tools > Performance > Tree LODs > 1. Smooth change: in every tree
 // prefab (BaseFolder/Flora/Trees) whose LOD Group jumps from level to
-// level switches on Cross Fade with animation (~0.5 s). Distances, meshes,
-// colliders and materials are not touched.
+// level switches on Cross Fade with animation (~0.5 s). Meshes, colliders
+// and materials are not touched.
+// Exception - ordinary models with the SpeedTree8 shader (Apple, Dry...):
+// that shader does not dissolve a tree, it moves its vertices to the next
+// level, and an ordinary model has no such data: the tree collapsed into
+// a point and lines flew through the air (24.12). They stay without the
+// fade, but change farther away, where the jump is smaller.
 // Before the change the prefabs are copied to Library/TreeLodBackup;
 // 2. Restore puts them back exactly as they were.
 // =====================================================================
@@ -28,6 +33,8 @@ public static class TreeLodFade
             return;
         }
         Directory.CreateDirectory(BackupFolder);
+        CopyBack();                                 // always from the originals
+        AssetDatabase.Refresh();
         var log = new StringBuilder("[TreeLOD] smooth change:\n");
         foreach (string guid in AssetDatabase.FindAssets("t:Prefab", new[] { Folder }))
         {
@@ -37,11 +44,17 @@ public static class TreeLodFade
             GameObject root = PrefabUtility.LoadPrefabContents(path);
             try
             {
-                bool changed = false;
+                bool changed = false, later = false;
                 foreach (LODGroup group in root.GetComponentsInChildren<LODGroup>(true))
                 {
                     if (PrefabUtility.IsPartOfPrefabInstance(group) || group.lodCount < 2 || SharesModels(group))
                         continue;
+                    if (MovesVertices(group))
+                    {
+                        ChangeLater(group);
+                        changed = later = true;
+                        continue;
+                    }
                     if (group.fadeMode == LODFadeMode.CrossFade && group.animateCrossFading)
                         continue;
                     group.fadeMode = LODFadeMode.CrossFade;
@@ -54,7 +67,8 @@ public static class TreeLodFade
                 if (!File.Exists(copy))
                     File.Copy(path, copy);
                 PrefabUtility.SaveAsPrefabAsset(root, path);
-                log.Append("  ").Append(Path.GetFileNameWithoutExtension(path)).Append('\n');
+                log.Append("  ").Append(Path.GetFileNameWithoutExtension(path))
+                   .Append(later ? " - no fade (SpeedTree shader on an ordinary model), changes farther\n" : "\n");
             }
             finally
             {
@@ -66,9 +80,42 @@ public static class TreeLodFade
         Debug.Log(log.ToString());
     }
 
+    // The SpeedTree8 shader on a mesh that is not a SpeedTree file (.st)
+    public static bool MovesVertices(LODGroup group)
+    {
+        foreach (LOD lod in group.GetLODs())
+            foreach (Renderer r in lod.renderers)
+            {
+                MeshFilter filter = r != null ? r.GetComponent<MeshFilter>() : null;
+                if (filter == null || filter.sharedMesh == null)
+                    continue;
+                if (AssetDatabase.GetAssetPath(filter.sharedMesh).EndsWith(".st", System.StringComparison.OrdinalIgnoreCase))
+                    continue;
+                foreach (Material m in r.sharedMaterials)
+                    if (m != null && m.shader != null && m.shader.name.Contains("SpeedTree"))
+                        return true;
+            }
+        return false;
+    }
+
+    // Every change ~1.7 times farther; the last height (disappears) stays
+    static void ChangeLater(LODGroup group)
+    {
+        LOD[] lods = group.GetLODs();
+        float last = lods[lods.Length - 1].screenRelativeTransitionHeight;
+        for (int i = lods.Length - 2; i >= 0; i--)
+        {
+            lods[i].screenRelativeTransitionHeight = Mathf.Max(lods[i].screenRelativeTransitionHeight * 0.6f, last + 0.005f);
+            last = lods[i].screenRelativeTransitionHeight;
+        }
+        group.SetLODs(lods);
+        group.fadeMode = LODFadeMode.None;
+        group.animateCrossFading = false;
+    }
+
     // One model on several levels (Tree 1, TREE_lod 1): nothing to change
     // into, a fade would only make the tree blink
-    static bool SharesModels(LODGroup group)
+    public static bool SharesModels(LODGroup group)
     {
         var seen = new HashSet<Renderer>();
         foreach (LOD lod in group.GetLODs())
@@ -81,8 +128,17 @@ public static class TreeLodFade
     [MenuItem("Tools/Performance/Tree LODs/2. Restore the old trees", false, 341)]
     static void Restore()
     {
-        if (EditorApplication.isPlaying || !Directory.Exists(BackupFolder))
+        if (EditorApplication.isPlaying)
             return;
+        int count = CopyBack();
+        AssetDatabase.Refresh();
+        Debug.Log($"[TreeLOD] restored prefabs: {count}");
+    }
+
+    static int CopyBack()
+    {
+        if (!Directory.Exists(BackupFolder))
+            return 0;
         int count = 0;
         foreach (string copy in Directory.GetFiles(BackupFolder, "*.prefab"))
         {
@@ -91,7 +147,6 @@ public static class TreeLodFade
             File.Copy(copy, path, true);
             count++;
         }
-        AssetDatabase.Refresh();
-        Debug.Log($"[TreeLOD] restored prefabs: {count}");
+        return count;
     }
 }

@@ -51,8 +51,8 @@ public class DrawDistances : MonoBehaviour
     [Header("Небо в кінці туману")]
     [Tooltip("Небо біля горизонту — точно того кольору, що й туман: край карти не видно темним силуетом. Лише для неба з серпанком (ніч)")]
     public bool matchSky = true;
-    [Tooltip("М'якість серпанку в копії неба: менше — небо над далекими горами затягнуте сильніше, зірок над горизонтом менше")]
-    [Range(0.2f, 2f)] public float skySoftness = 0.5f;
+    [Tooltip("До цієї висоти (градуси над горизонтом) небо повністю кольору туману. Далі плавно відкривається до Haze Height неба (34)")]
+    [Range(1f, 25f)] public float skyFogHeight = 8f;
 
     [Header("Що вважати дрібною рослинністю")]
     [Tooltip("Частина назви об'єкта або меша. Об'єкти з колайдером не беруться ніколи")]
@@ -213,9 +213,9 @@ public class DrawDistances : MonoBehaviour
     // Серпанок неба яскравіший за туман у Haze Brightness разів, тому далека
     // земля, повністю в тумані, стояла темним силуетом на світлішому небі.
     // Робимо туман таким самим яскравим, як серпанок, а в копії неба —
-    // множник 1 і густіший серпанок над горизонтом. Файл неба не чіпаємо.
+    // множник 1 і суцільний серпанок до Sky Fog Height. Файл неба не чіпаємо.
     static readonly int HazeBrightness = Shader.PropertyToID("_HazeBrightness");
-    static readonly int HazeSoftness = Shader.PropertyToID("_HazeSoftness");
+    static readonly int HazeFull = Shader.PropertyToID("_HazeFull");
 
     Color SkyFog(Color fog)
     {
@@ -236,7 +236,7 @@ public class DrawDistances : MonoBehaviour
             ourSky.SetFloat(HazeBrightness, 1f);
             RenderSettings.skybox = ourSky;
         }
-        ourSky.SetFloat(HazeSoftness, skySoftness);
+        ourSky.SetFloat(HazeFull, skyFogHeight);
         float brighter = oldSky.GetFloat(HazeBrightness);
         Color linear = fog.linear;
         return new Color(linear.r * brighter, linear.g * brighter, linear.b * brighter, 1f).gamma;

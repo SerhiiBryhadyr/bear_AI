@@ -2,8 +2,8 @@
 // SceneCostReport - what the triangles are spent on (23.12)
 // ---------------------------------------------------------------------
 // Tools > Performance > Scene Cost Report (outside Play):
-// stands at the Main Camera and at every M mark of the newest recorder
-// report and counts, for 100 / 230 / 450 m around the point,
+// stands at the Main Camera and at the M marks (or the slowest places) of the newest
+// recorder report and counts, for 100 / 230 / 450 m around the point,
 // how many triangles every model costs with the LOD it has at its
 // distance: separate objects, Paint Trees and terrain grass.
 // All directions are counted (a frame sees about a quarter of it), so
@@ -74,7 +74,7 @@ public static class SceneCostReport
                 costs = new Dictionary<string, Cost>();
                 CountObjects(points[i], screen);
                 terrains = CountTerrains(points[i], screen);
-                WritePoint(text, points[i], i == 0 ? "the camera in the scene" : "mark M" + i, heavy);
+                WritePoint(text, points[i], i == 0 ? "the camera in the scene" : "place " + i + " (a mark or a slow place)", heavy);
             }
             EditorUtility.DisplayProgressBar("Scene cost", "Heavy models", 0.95f);
             WriteEnd(text, terrains, heavy);
@@ -97,10 +97,17 @@ public static class SceneCostReport
         if (files.Length == 0)
             return points;
         Array.Sort(files, StringComparer.Ordinal);
-        foreach (Match m in Regex.Matches(File.ReadAllText(files[files.Length - 1]),
-                     @"^M\d+ at .*camera \((-?\d+), (-?\d+), (-?\d+)\)", RegexOptions.Multiline))
-            if (points.Count < 5)
-                points.Add(new Vector3(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)));
+        string report = File.ReadAllText(files[files.Length - 1]);
+        const string Place = @"camera \((-?\d+), (-?\d+), (-?\d+)\)";
+        MatchCollection found = Regex.Matches(report, @"^M\d+ at .*" + Place, RegexOptions.Multiline);
+        if (found.Count == 0)                       // no marks - the slowest places of the walk
+            found = Regex.Matches(report, @"^[\d:]+ \| .* tris .*" + Place, RegexOptions.Multiline);
+        foreach (Match m in found)
+        {
+            var p = new Vector3(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value));
+            if (points.Count < 4 && !points.Exists(q => Vector3.Distance(p, q) < 25f))
+                points.Add(p);
+        }
         return points;
     }
 

@@ -48,6 +48,12 @@ public class DrawDistances : MonoBehaviour
     [Tooltip("Колір туману вдень: у пресеті Day туману немає. Уночі колір — з пресета Night")]
     public Color dayFogColor = new Color(0.62f, 0.67f, 0.72f);
 
+    [Header("Небо в кінці туману")]
+    [Tooltip("Небо біля горизонту — точно того кольору, що й туман: край карти не видно темним силуетом. Лише для неба з серпанком (ніч)")]
+    public bool matchSky = true;
+    [Tooltip("М'якість серпанку в копії неба: менше — небо над далекими горами затягнуте сильніше, зірок над горизонтом менше")]
+    [Range(0.2f, 2f)] public float skySoftness = 0.5f;
+
     [Header("Що вважати дрібною рослинністю")]
     [Tooltip("Частина назви об'єкта або меша. Об'єкти з колайдером не беруться ніколи")]
     public string[] smallNames = { "Grass", "Fern", "Heather", "Shrub", "Plant", "Dandelion", "Flower", "Twig" };
@@ -70,6 +76,8 @@ public class DrawDistances : MonoBehaviour
     FogMode oldFogMode;
     float oldFogStart, oldFogEnd;
     bool fogTaken;
+    Material oldSky;                                // небо з пресета (файл не змінюємо)
+    Material ourSky;                                // його копія на час Play
 
     // Останні застосовані числа: зміна в Inspector під час Play діє одразу
     float usedSmall, usedBushes, usedBeyond, usedFogEnd;
@@ -198,11 +206,55 @@ public class DrawDistances : MonoBehaviour
         RenderSettings.fogMode = FogMode.Linear;
         RenderSettings.fogStartDistance = Mathf.Min(fogStart, fogEnd - 1f);
         RenderSettings.fogEndDistance = fogEnd;
-        RenderSettings.fogColor = oldFog ? oldFogColor : dayFogColor;
+        RenderSettings.fogColor = SkyFog(oldFog ? oldFogColor : dayFogColor);
+    }
+
+    // ===== Небо біля горизонту = туман =====
+    // Серпанок неба яскравіший за туман у Haze Brightness разів, тому далека
+    // земля, повністю в тумані, стояла темним силуетом на світлішому небі.
+    // Робимо туман таким самим яскравим, як серпанок, а в копії неба —
+    // множник 1 і густіший серпанок над горизонтом. Файл неба не чіпаємо.
+    static readonly int HazeBrightness = Shader.PropertyToID("_HazeBrightness");
+    static readonly int HazeSoftness = Shader.PropertyToID("_HazeSoftness");
+
+    Color SkyFog(Color fog)
+    {
+        if (!matchSky)
+        {
+            GiveSkyBack();
+            return fog;
+        }
+        Material sky = RenderSettings.skybox;
+        if (sky != ourSky || ourSky == null)        // старт або N поставила небо іншого пресета
+        {
+            if (sky == null || !sky.HasProperty(HazeBrightness))
+                return fog;                         // небо без серпанку (день)
+            if (ourSky != null)
+                Destroy(ourSky);
+            oldSky = sky;
+            ourSky = new Material(sky);
+            ourSky.SetFloat(HazeBrightness, 1f);
+            RenderSettings.skybox = ourSky;
+        }
+        ourSky.SetFloat(HazeSoftness, skySoftness);
+        float brighter = oldSky.GetFloat(HazeBrightness);
+        Color linear = fog.linear;
+        return new Color(linear.r * brighter, linear.g * brighter, linear.b * brighter, 1f).gamma;
+    }
+
+    void GiveSkyBack()
+    {
+        if (ourSky == null)
+            return;
+        if (RenderSettings.skybox == ourSky)
+            RenderSettings.skybox = oldSky;
+        Destroy(ourSky);
+        ourSky = null;
     }
 
     void GiveFogBack()
     {
+        GiveSkyBack();
         if (!fogTaken)
             return;
         fogTaken = false;

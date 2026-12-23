@@ -240,6 +240,12 @@ public class BearStalkState : BearStateBehaviour
     public Vector2 coverReadTime = new Vector2(3f, 5f);
     [Tooltip("07 p. 1d 'impatience' (29.11): it sees him stand still this long (s) - no endless staring: it steps out and starts the face-off itself.")]
     public float impatienceTime = 12f;
+    [Tooltip("07 p. 1d (23.12, D-124): he stands at the same place and the bear only loses sight of him for a moment - the time goes on, not from zero (test 23.12: he stood 60 s, it walked out of its bush and back and never got impatient). Off - only while it sees him without a break, as before 23.12.")]
+    public bool impatienceThroughBlinks = true;
+    [Tooltip("...not seen longer than this (s) - from zero.")]
+    public float stillBlindTime = 8f;
+    [Tooltip("...seen again farther than this (m) from where he stood - from zero.")]
+    public float stillSamePlace = 1.5f;
 
     [Header("07 p. 7a 'found him close' (11.12, D-112)")]
     [Tooltip("07 p. 7a: searching / checking with its eyes, it finds him unnoticed and still within Close Find Range - it does not walk off to a far hiding place. Within Close Find Face Off - the face-off at once (it cannot just walk past him); farther - it stays, head on him, keeps him in mind while he is quiet, impatience counts all that time. Off - as before 11.12 (test 11.12: found at 3 m -> hid 16 m away -> lost him -> back, three times).")]
@@ -421,6 +427,8 @@ public class BearStalkState : BearStateBehaviour
     private float hideReadUntil = -1f;      // in cover: reads him until then
     private float peekStart;                // 29.11: the peek must not hang
     private float stillFor;                 // 07 p. 1d: it sees him stand still this long (s)
+    private Vector3 stillPlace;             // 23.12 (D-124): where he stands
+    private float stillSeenAt = -999f;      // 23.12 (D-124): it saw him there last
     private bool closeHolding;              // 07 p. 7a: found him close - stays and watches
     private bool closeStepping;             // 07 p. 7a: impatient, does not see him - goes to the place
     private bool closeStepSet;
@@ -651,8 +659,11 @@ public class BearStalkState : BearStateBehaviour
         // 07 p. 1d (29.11): he just stands - it does not stare for ever.
         bool still = (mood == null || mood.Level == BearMoodLevel.Good) &&            // Good only (Medium / Angry - not described yet)
                      Knowledge.IsSeeingPlayer && Flat(Knowledge.LastKnownVelocity).magnitude < 0.3f;
-        stillFor = still ? stillFor + Time.deltaTime : 0f;
-        if (stillFor >= impatienceTime)
+        if (impatienceThroughBlinks)
+            stillFor = CountStill(still);                   // 23.12 (D-124)
+        else
+            stillFor = still ? stillFor + Time.deltaTime : 0f;
+        if (stillFor >= impatienceTime && Knowledge.IsSeeingPlayer)
         {
             stillFor = 0f;
             hidingFirst = false;
@@ -747,6 +758,28 @@ public class BearStalkState : BearStateBehaviour
         }
 
         UpdateHiding(player, distance);
+    }
+
+    // 07 p. 1d (23.12, D-124): how long he has stood at one place. A short loss
+    // of sight does not clear it (as p. 7a); he moves, is heard or is seen
+    // elsewhere -> zero. "still" = it sees him standing now (Good only).
+    private float CountStill(bool still)
+    {
+        if (still)
+        {
+            bool samePlace = stillFor > 0f && FlatDistance(Knowledge.LastSeenPosition, stillPlace) <= stillSamePlace;
+            if (!samePlace)
+            {
+                stillFor = 0f;
+                stillPlace = Knowledge.LastSeenPosition;
+            }
+            stillSeenAt = Time.time;
+            return stillFor + Time.deltaTime;
+        }
+
+        bool onlyLostSight = stillFor > 0f && !Knowledge.IsSeeingPlayer &&
+                             Time.time - stillSeenAt <= stillBlindTime && Knowledge.TimeSinceHeard > Time.time - stillSeenAt;
+        return onlyLostSight ? stillFor + Time.deltaTime : 0f;
     }
 
     // The player's route = his movement while the bear last saw him.

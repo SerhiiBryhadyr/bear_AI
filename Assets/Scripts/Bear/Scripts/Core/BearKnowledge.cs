@@ -114,6 +114,10 @@ public class BearKnowledge : MonoBehaviour
     public float noticedReactAngle = 45f;
     [Tooltip("5.12 (D-94, 07 'noticed from afar', replaces 29.11): a reaction counts at once only closer than noticedNearDistance; farther it must last as long as a look would (same scale). Off - at once at any distance, as before 5.12.")]
     public bool reactInstantOnlyNear = true;
+    [Tooltip("23.12 (D-123, 07 'noticed from afar'): a trunk or a bush hid him for a moment - his look is counted on from where it stopped, not from zero. He turns away - zero, as before. Off - every blink starts it from zero, as before 23.12.")]
+    public bool pauseLookOnBlink = true;
+    [Tooltip("...a break longer than this (s) - from zero.")]
+    public float lookBlinkTime = 3f;
 
     [Header("Debug")]
     [Tooltip("Log every sound contact (2-3 per second while chasing).")]
@@ -186,6 +190,7 @@ public class BearKnowledge : MonoBehaviour
     private float lastSeenTime;
     private float lastNoticedTime;
     private float lookTimer;
+    private float lastLookTime = -999f;         // the last moment lookTimer grew (D-123)
     private float loseContactOverride;
     private float ignoreUntil = -999f;
     private float lastHeardTime = -999f;
@@ -220,7 +225,7 @@ public class BearKnowledge : MonoBehaviour
         {
             ReadSight();
         }
-        else
+        else if (!LookOnlyPaused())                         // 23.12 (D-123): a short blink - a pause, not zero
         {
             lookTimer = 0f;
         }
@@ -523,11 +528,14 @@ public class BearKnowledge : MonoBehaviour
         string reacts = PlayerReactsToMe();
         if (reacts == null && !IsPlayerLookingAtBear())
         {
-            lookTimer = 0f;
+            // 23.12 (D-123): he still faces it, only a trunk hides the bear from him - a pause.
+            if (!PlayerFacesBear() || !LookOnlyPaused())
+                lookTimer = 0f;
             return;
         }
 
         lookTimer += Time.deltaTime;
+        lastLookTime = Time.time;
 
         // 07 'noticed from afar' (29.11): far away a look must last much longer; partly hidden - longer still.
         float distance = Flat(transform.position - vision.player.position).magnitude;
@@ -550,6 +558,20 @@ public class BearKnowledge : MonoBehaviour
         NoticedCount++;
         Debug.Log("[Knowledge] bear believes it is NOTICED: " + (reacts ?? "the player looks straight at it") + " (" +
                   needed.ToString("F1") + " s, " + distance.ToString("F1") + " m)");
+    }
+
+    // D-123 (23.12): his look was broken only a moment ago (test 22.12: he
+    // looked 27 s, a trunk blinked ~8 times and each time it began from zero).
+    private bool LookOnlyPaused()
+    {
+        return pauseLookOnBlink && Time.time - lastLookTime <= lookBlinkTime;
+    }
+
+    // Only where his body points - not whether anything is in the way.
+    private bool PlayerFacesBear()
+    {
+        Vector3 toBear = Flat(transform.position - vision.player.position);
+        return PlayerLookDirection != Vector3.zero && Vector3.Angle(PlayerLookDirection, toBear) <= noticedLookAngle;
     }
 
     // 07 'noticed from afar' (5.12, D-94): how long a reaction must last.

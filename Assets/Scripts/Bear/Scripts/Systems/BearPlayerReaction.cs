@@ -9,7 +9,8 @@ public enum PlayerAction
     RunsAway,       // runs (not toward the bear)
     WalksAway,      // walks with his back or side to the bear (also "pretends he did not see")
     BacksAway,      // walks backward facing the bear, normal speed (S)
-    BacksAwaySlow   // walks backward facing the bear, slowly (S + Shift, or crouched)
+    BacksAwaySlow,  // walks backward facing the bear, slowly (S + Shift, or crouched)
+    SideSteps       // moves only sideways facing the bear (A / D): round an obstacle, not a retreat (D-118, 22.12)
 }
 
 // =====================================================================
@@ -28,6 +29,8 @@ public enum PlayerAction
 //   faster than runSpeed                        -> RunsAway
 //   his body faces the bear (within facingAngle) -> BacksAway, or
 //                                                  BacksAwaySlow below slowBackSpeed
+//   ...but only sideways (22.12, D-118)          -> SideSteps; longer than
+//                                                  sideStepTime in all -> Stands
 //   otherwise (back or side to the bear)        -> WalksAway
 // A new action counts only after it lasted confirmTime: one frame of
 // noise (a key tap, a bump) does not flip the reading.
@@ -48,6 +51,14 @@ public class BearPlayerReaction : MonoBehaviour
     public float towardAngle = 60f;
     [Tooltip("The player's body points within this angle (deg) of the bear = faces it.")]
     public float facingAngle = 60f;
+
+    [Header("Only sideways is not a retreat (D-118, 22.12)")]
+    [Tooltip("On: facing the bear, only a move that really takes him away from it is a retreat (S, S+Shift, S+A / S+D). Only sideways (A / D) - SideSteps. Off - any move not toward the bear counts as a retreat, as before 22.12.")]
+    public bool sideStepIsNotRetreat = true;
+    [Tooltip("Moves within this angle (deg) of the direction to the bear = sideways (90 = exactly A / D, 135 = S+A, 180 = S).")]
+    public float sideStepAngle = 110f;
+    [Tooltip("Sideways this long (s, all together, until he really backs away) = walks round an obstacle; longer counts as standing.")]
+    public float sideStepTime = 5f;
 
     [Header("Stability")]
     [Tooltip("A new action counts only after it lasted this long (s).")]
@@ -79,6 +90,7 @@ public class BearPlayerReaction : MonoBehaviour
     private PlayerAction candidate = PlayerAction.Unknown;
     private float candidateSince;
     private float currentSince;
+    private float sideFor;              // s he has moved only sideways (D-118)
 
     private void Awake()
     {
@@ -110,7 +122,7 @@ public class BearPlayerReaction : MonoBehaviour
 
         Measure();
 
-        PlayerAction raw = Classify();
+        PlayerAction raw = OnlySideways(Classify());
 
         if (raw != candidate)
         {
@@ -173,6 +185,30 @@ public class BearPlayerReaction : MonoBehaviour
             return Speed < slowBackSpeed ? PlayerAction.BacksAwaySlow : PlayerAction.BacksAway;
 
         return PlayerAction.WalksAway;
+    }
+
+    // D-118 (22.12): a "retreat" that does not take him away from the bear is
+    // a step aside; too long - he stands. A real retreat (slowly or not, held
+    // 1 s) or any other move clears the count; a stop does not.
+    private PlayerAction OnlySideways(PlayerAction raw)
+    {
+        if (!sideStepIsNotRetreat)
+            return raw;
+
+        bool retreat = raw == PlayerAction.BacksAway || raw == PlayerAction.BacksAwaySlow;
+        Vector3 toBear = Flat(transform.position - knowledge.LastSeenPosition);
+
+        if (retreat && toBear.sqrMagnitude > 0.01f && Vector3.Angle(smoothVelocity, toBear) < sideStepAngle)
+        {
+            sideFor += Time.deltaTime;
+            return sideFor > sideStepTime ? PlayerAction.Stands : PlayerAction.SideSteps;
+        }
+
+        bool otherMove = raw == PlayerAction.WalksAway || raw == PlayerAction.RunsAway || raw == PlayerAction.Approaches;
+        bool heldRetreat = retreat && Current == raw && TimeInCurrent >= 1f;
+        if (otherMove || heldRetreat)
+            sideFor = 0f;
+        return raw;
     }
 
     private void SetCurrent(PlayerAction action)

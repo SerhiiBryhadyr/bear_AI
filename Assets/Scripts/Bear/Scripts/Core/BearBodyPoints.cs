@@ -134,6 +134,18 @@ public class BearBodyPoints : MonoBehaviour
         return Vector3.Distance(p, a + ab * t);
     }
 
+    // How far the fixed-shape body reaches ahead of the root (m): facing him,
+    // the distance from the body = from the root - this (22.12, D-118).
+    public float FixedFront
+    {
+        get
+        {
+            if (!shapeMeasured)
+                MeasureShape();
+            return fixedFront;
+        }
+    }
+
     // Measured once, half a second after the start (the Idle pose is on by then).
     private void LateUpdate()
     {

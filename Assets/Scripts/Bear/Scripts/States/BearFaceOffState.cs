@@ -128,7 +128,7 @@ using UnityEngine.AI;
 //      farPhaseTime s at farPhaseDistance m, the patterns wait as long
 //      (BearStalkState.FarPhaseNext; the old "noticed" does not count).
 // =====================================================================
-public class BearFaceOffState : BearStateBehaviour
+public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFaceOffState.HidingCheck.cs (22.12)
 {
     public override BearState Id => BearState.FaceOff;
 
@@ -263,6 +263,8 @@ public class BearFaceOffState : BearStateBehaviour
     public Vector2 standWarnAfter = new Vector2(2f, 3f);
     [Tooltip("...and stands this long (s) more after it -> attack.")]
     public float impatientAttackAfter = 3f;
+    [Tooltip("23.12 (D-125, 07 p. 8): meeting 2+ - he runs or backs away with S while the lunge / the hind legs still play: it answers at once and the action is cut (the first meeting did so for running from 29.11). Off - waits until the action ends, as before 23.12.")]
+    public bool answerAtOnce = true;
     [Tooltip("Meeting 2+: he stands after the window - closer than this (m) it lunges at once; farther it first walks at him (1.12).")]
     public float laterLungeDistance = 20f;
     [Tooltip("A meeting 2+ is over and he still watches it: it walks away and looks back over its shoulder every this many seconds (s, random)...")]
@@ -294,6 +296,10 @@ public class BearFaceOffState : BearStateBehaviour
     public float followMaxSpeed = 5f;
     [Tooltip("The trial: this long (s) of slow backing, facing it -> it lets him go.")]
     public float trialTime = 25f;
+    [Tooltip("D-118 (22.12): the full trial (first meeting) has this many rushes, the last one is the closest. 0 = no limit, as before 22.12.")]
+    public int fullTrialRushes = 2;
+    [Tooltip("D-118, D-120 (22.12): in the trial the distances of the rushes and of following him are measured from the bear's fixed-shape body, not from its centre (~2 m closer to him than it looked). Off - from the centre, as before.")]
+    public bool rushFromBody = true;
     [Tooltip("The trial: a rush at him every this many seconds (s, random).")]
     public Vector2 rushEvery = new Vector2(5f, 8f);
     [Tooltip("A rush stops this far from him (m, random)...")]
@@ -352,7 +358,7 @@ public class BearFaceOffState : BearStateBehaviour
     public float turnSpeed = 180f;
     public float repathInterval = 0.25f;
 
-    private enum Phase { FaceOff, Leave, Search, Lost, Withdraw }
+    private enum Phase { FaceOff, Leave, Search, Lost, Withdraw, Check }   // Check - he hid (22.12, D-122)
     private enum Answer { None, Watch, Threat, Follow, Hesitate }
 
     // --- Read by BearRearPursuitState (pause between patterns) ---
@@ -546,6 +552,7 @@ public class BearFaceOffState : BearStateBehaviour
         started = true;
         Knowledge.SetLoseContactTime(loseContactTime);
         finds = 0;
+        ResetHidingCheck();                                 // 22.12 (D-122)
         repathTimer = 0f;
 
         float distance = hasPending ? pendingDistance : DistanceToPlayer();
@@ -591,7 +598,8 @@ public class BearFaceOffState : BearStateBehaviour
 
         // Contact (25.11): he ran into the bear - attack at once, from any
         // phase, even in the middle of a threat action (it is cut).
-        if (TouchesPlayer(out float touch))
+        // Checking where he hid it scares him first (22.12, D-122).
+        if (TouchesPlayer(out float touch) && !CheckTakesContact())
         {
             if (display != null)
                 display.Abort();
@@ -611,6 +619,7 @@ public class BearFaceOffState : BearStateBehaviour
             case Phase.Search: UpdateSearch(); break;
             case Phase.Lost: UpdateLost(); break;
             case Phase.Withdraw: UpdateWithdraw(distance); break;
+            case Phase.Check: UpdateHidingCheck(player, distance); break;   // 22.12 (D-122)
             default: UpdateLeaving(distance); break;
         }
     }
@@ -723,6 +732,11 @@ public class BearFaceOffState : BearStateBehaviour
         if (UpdateApproach(distance))
             return;
 
+        // 07 p. 8 (23.12, D-125): meeting 2+, he runs or backs away with S while an
+        // action plays - answered at once, not after it. Off - as before.
+        if (AnswersAtOnce(act))
+            return;
+
         // What the player sees (D-76). An action is never cut (25.11):
         // every decision below waits until it ends.
         if (display != null)
@@ -780,6 +794,34 @@ public class BearFaceOffState : BearStateBehaviour
             case BearMoodLevel.Medium: FaceOffMedium(act, player, distance); break;
             default: FaceOffAngry(act); break;
         }
+    }
+
+    // 07 p. 8 (23.12, D-125). Only while an action plays - otherwise
+    // FaceOffImpatient decides, by the same rules. Test 23.12: he ran from its
+    // lunge, the answer waited until the lunge ended - he was 47 m away and it
+    // counted as "backed away"; 22.12: S for 3 s during the lunge - no bluff.
+    private bool AnswersAtOnce(PlayerAction act)
+    {
+        if (!answerAtOnce || !impatient || Mood != BearMoodLevel.Good || pressing || display == null || !display.IsBusy)
+            return false;
+
+        if (act == PlayerAction.RunsAway)
+        {
+            StopClosingIn();
+            if (warned)
+                Attack("he ran after its warning, during the action (meeting " + meetingNo + ", 07 p. 8)");
+            else
+                ChaseAfterMeeting("he runs before its warning, during the action (meeting " + meetingNo + ", 07 p. 8 -> p. 5)");
+            return true;
+        }
+
+        if (act == PlayerAction.BacksAway && reaction.TimeInCurrent >= bluffAfterBacking)
+        {
+            StopClosingIn();
+            GoodBluff("he backs away at normal speed (S) during the action (meeting " + meetingNo + ")");
+            return true;
+        }
+        return false;
     }
 
     // Good: only scares him, no idea to kill.
@@ -1277,6 +1319,10 @@ public class BearFaceOffState : BearStateBehaviour
             if (display != null)
                 display.Stop();
         }
+        if (rushFromBody)
+            keepDistance = Random.Range(followDistance.x, followDistance.y) + MuzzleAhead();   // 22.12 (D-118)
+        if (maxRushes < 0 && fullTrialRushes > 0)
+            maxRushes = fullTrialRushes;                    // the full trial (22.12, D-118); the short one has its own
         goodStep = GoodStep.Trial;
         wrongStart = true;
         answer = Answer.Follow;
@@ -1333,6 +1379,8 @@ public class BearFaceOffState : BearStateBehaviour
         {
             lookAwayFor = 0f;
             trialLeft = trialFull;
+            if (!impatient && fullTrialRushes > 0)
+                rushesDone = 0;                             // the trial starts again - its rushes too (22.12)
             Log("TRIAL: he looked away " + lookAwayTime.ToString("F1") + " s - a rush, the trial starts again (" + trialFull.ToString("F0") + " s)");
             if (!rushing)
                 StartRush(player, distance);
@@ -1399,14 +1447,23 @@ public class BearFaceOffState : BearStateBehaviour
         rushStoodFor = 0f;
         rushStart = Time.time;
         rushFrom = distance;
-        bool last = trialLeft <= rushEvery.y;
+        bool last = trialLeft <= rushEvery.y ||
+                    (!impatient && fullTrialRushes > 0 && rushesDone >= fullTrialRushes);   // 22.12 (D-118)
         rushStopAt = last ? Random.Range(lastRushDistance.x, lastRushDistance.y) : Random.Range(rushStopDistance.x, rushStopDistance.y);
+        float ahead = rushFromBody ? MuzzleAhead() : 0f;    // 22.12 (D-118): the numbers are from its body
+        rushStopAt += ahead;
         Vector3 to = Flat(player - transform.position).normalized;
         rushTarget = distance <= rushStopAt + 1f ? transform.position : player - to * rushStopAt;
         Movement.SetSpeed(rushSpeed);
         Movement.MoveTo(rushTarget);
-        Log("TRIAL: RUSH at him from " + distance.ToString("F0") + " m, stops ~" + rushStopAt.ToString("F0") + " m from him" +
+        Log("TRIAL: RUSH at him from " + distance.ToString("F0") + " m, stops ~" + (rushStopAt - ahead).ToString("F1") + " m from him" + (rushFromBody ? " (from its body)" : "") +
             (last ? " (the last, the closest)" : "") + ", " + Mathf.Max(0f, trialLeft).ToString("F0") + " s left");
+    }
+
+    // How far its fixed-shape body reaches ahead of its centre (D-120), m.
+    private float MuzzleAhead()
+    {
+        return bodyPoints != null && bodyPoints.Active ? bodyPoints.FixedFront : 0f;
     }
 
     private void UpdateRush(Vector3 player, float distance)
@@ -1770,6 +1827,14 @@ public class BearFaceOffState : BearStateBehaviour
             return;
         }
 
+        // 22.12 (D-118): a step aside round an obstacle - not a retreat, not standing yet.
+        if (act == PlayerAction.SideSteps)
+        {
+            standSince = -1f;
+            warnIdleAt = -1f;
+            return;
+        }
+
         // He stands (or a small step toward it). No warning yet: after the window -
         // the lunge; far away it walks at him first (07 p. 8, 1.12; as p. 1c).
         if (!warned)
@@ -2103,8 +2168,10 @@ public class BearFaceOffState : BearStateBehaviour
         switch (Mood)
         {
             case BearMoodLevel.Good:
-                if (impatient)
-                    EndLaterMeeting("he hid (07 p. 9 is not made yet)");
+                if (checkHidingPlace)
+                    StartHidingCheck("he hid");             // 07 p. 9 (22.12, D-122); off - as before
+                else if (impatient)
+                    EndLaterMeeting("he hid (the check is off)");
                 else
                     StartLeave("he hid (good mood)");
                 return;

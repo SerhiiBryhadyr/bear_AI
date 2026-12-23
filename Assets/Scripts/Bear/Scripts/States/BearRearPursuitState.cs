@@ -554,7 +554,8 @@ public class BearRearPursuitState : BearStateBehaviour
     {
         PlayerAction act = reaction.Current;
         bool telling = act == PlayerAction.RunsAway || act == PlayerAction.Stands || act == PlayerAction.BacksAway ||
-                       act == PlayerAction.BacksAwaySlow || act == PlayerAction.Approaches;
+                       act == PlayerAction.BacksAwaySlow || act == PlayerAction.Approaches ||
+                       act == PlayerAction.SideSteps;                           // 22.12: was BacksAway before D-118
         string change = null;
 
         Vector3 route = Flat(reaction.Velocity);

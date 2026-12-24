@@ -374,6 +374,21 @@ public class BearKnowledge : MonoBehaviour
         Debug.Log("[Knowledge] bear believes it is NOTICED: " + reason);
     }
 
+    // 24.12 (D-127): how long ago the bear last saw him look at it (or react to it).
+    public float TimeSinceHisLook => Time.time - lastLookTime;
+
+    // 24.12 (D-127, 07 p. 4): after a face-off the old "noticed" is over, his next
+    // look counts as a new one (BearStalkState decides when).
+    public void ForgetNotice(string reason)
+    {
+        lookTimer = 0f;
+        if (!BelievesNoticed)
+            return;
+
+        BelievesNoticed = false;
+        Debug.Log("[Knowledge] the old 'noticed' is over: " + reason);
+    }
+
     // ---------------------------------------------------------------
     // Where the player probably is now (D-44). Seeing -> exactly.
     // A sound newer than the last sight -> the sound point / area.

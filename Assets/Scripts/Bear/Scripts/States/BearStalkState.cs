@@ -156,6 +156,12 @@ public class BearStalkState : BearStateBehaviour
     [Header("Search with the eyes - fixes 6.12 (test 6.12) - off = as approved on 6.12")]
     [Tooltip("07 p. 4: the old 'noticed' does not count after ANY way out of a face-off (BearFaceOffState.TimeSinceEnded). Test 6.12: 'turned and walks off' went to stalking past PausePatterns -> meeting 2 at 0 s, 22 m.")]
     public bool oldNoticeAnyFaceOffExit = true;
+    [Tooltip("D-127 (24.12, 07 p. 4): after a face-off - a new meeting or the same one, by what the bear saw. Off - as before 24.12: the old 'noticed' fades only after 10 s without a look, so while he kept looking no meeting could begin (test 24.12: 30 s face to face at 13 m in stalking).")]
+    public bool meetingByHisLook = true;
+    [Tooltip("The bear has not seen him look at it this long (s) -> his next look begins a NEW meeting.")]
+    public float newMeetingAfter = 7f;
+    [Tooltip("Earlier: he looks at it this long (s) -> the SAME meeting goes on (its number does not grow), if it was interrupted.")]
+    public float sameMeetingLook = 3f;
     [Tooltip("07 (6.12): where he probably is - his last seen speed for the first guessKeepSpeedTime s, then a walk (assumedPlayerSpeed) along his last movement, at most guessMaxDistance, on the NavMesh. Off - 'stood -> 2 m/s, ran -> 8 m/s for 15 s' (test 6.12: 32 m instead of 44-69; 120 m off the NavMesh).")]
     public bool walkingGuess = true;
     public float guessKeepSpeedTime = 3f;
@@ -402,6 +408,8 @@ public class BearStalkState : BearStateBehaviour
     private int side;                   // +1 right of the route, -1 left, 0 unknown
     private Vector3 sideRoute;          // the player's route when "side" was set
     private int knownNoticedCount;
+    private bool oldNoticeWaits;            // 24.12: the 'noticed' of the last face-off still holds
+    private float hisLookFor;               // 24.12: he looks at it so long after the face-off
     private float pursuitUntil = -999f;
 
     private float usedChoiceTime = -999f;   // the analysis choice already used (kept between stalkings)
@@ -542,6 +550,8 @@ public class BearStalkState : BearStateBehaviour
             afterFaceOff = true;
         if (afterFaceOff && Knowledge.BelievesNoticed)
             Debug.Log("[Stalk] after the face-off: the old 'noticed' does not count - a new meeting only after a new one (07 p. 4, 5.12)");
+        oldNoticeWaits = meetingByHisLook && (afterFaceOff || afterMeeting) && Knowledge.BelievesNoticed;   // 24.12
+        hisLookFor = 0f;
         handoffFromFaceOff = false;
         knownNoticedCount = !afterMeeting && !afterFaceOff && Knowledge.BelievesNoticed && Knowledge.IsSeeingPlayer ? Knowledge.NoticedCount - 1 : Knowledge.NoticedCount;
         following = false;
@@ -653,6 +663,8 @@ public class BearStalkState : BearStateBehaviour
 
         LogTick();                                          // debug, temporary
 
+        if (AfterFaceOff(distance))                         // 24.12 (D-127)
+            return;
         if (CheckSpotted(distance))
             return;
 
@@ -793,6 +805,43 @@ public class BearStalkState : BearStateBehaviour
             route = Knowledge.PlayerLookDirection;
     }
 
+    // 24.12 (D-127, 07 p. 4): a new meeting or the same one - by what the BEAR saw.
+    // After a face-off, stalking:
+    //   newMeetingAfter s it has not seen him look at it -> the old 'noticed' is
+    //   over, his next look is a new one -> a new meeting (CheckSpotted);
+    //   earlier he looks at it sameMeetingLook s -> the same meeting goes on, if it
+    //   was interrupted (he turned / walked off). A finished one does not come back.
+    // Returns true when the state changed.
+    private bool AfterFaceOff(float distance)
+    {
+        if (!oldNoticeWaits)
+            return false;
+        if (!Knowledge.BelievesNoticed)                     // faded by itself (D-43)
+        {
+            oldNoticeWaits = false;
+            return false;
+        }
+        if (Knowledge.TimeSinceHisLook >= newMeetingAfter)
+        {
+            oldNoticeWaits = false;
+            Knowledge.ForgetNotice(newMeetingAfter.ToString("F0") + " s after the face-off without his look - his next look is a new meeting (07 p. 4, D-127)");
+            return false;
+        }
+
+        // Only while the bear sees him; a trunk between them is a pause.
+        if (Knowledge.IsSeeingPlayer)
+            hisLookFor = Knowledge.TimeSinceHisLook <= 0.1f ? hisLookFor + Time.deltaTime : 0f;
+        if (hisLookFor < sameMeetingLook || !SameMeeting)
+            return false;
+
+        Debug.Log("[Stalk] he looks at it " + hisLookFor.ToString("F0") + " s, the meeting was only interrupted - it goes on (07 p. 4, D-127)");
+        hidingFirst = false;
+        ToFaceOff(distance, "stalking - he looks at it again, " + distance.ToString("F0") + " m");
+        return true;
+    }
+
+    private bool SameMeeting => oldNoticeWaits && faceOff != null && faceOff.MeetingInterrupted;
+
     // ---------------------------------------------------------------
     // Spotted (D-42, simplified). Returns true when the state changed.
     // ---------------------------------------------------------------
@@ -847,7 +896,10 @@ public class BearStalkState : BearStateBehaviour
             return;
         }
 
-        faceOff.Begin(distance, why);
+        if (SameMeeting)
+            faceOff.ResumeMeeting(distance, why);           // 24.12 (D-127): the same meeting goes on
+        else
+            faceOff.Begin(distance, why);
         ChangeState(BearState.FaceOff);
     }
 

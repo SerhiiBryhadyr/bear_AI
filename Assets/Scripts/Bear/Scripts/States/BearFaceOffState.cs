@@ -323,6 +323,12 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
     public float departDistance = 30f;
     public float departSpeed = 1.8f;
     public float departMaxTime = 20f;
+    [Tooltip("24.12: while it walks away after the won trial it does not 'lose' him: it goes with its back to him, 15 s without contact came before departMaxTime (20 s) - it turned round, searched and began meeting 2 instead of letting him go. Off - as before 24.12.")]
+    public bool departKeepsContact = true;
+    [Tooltip("07 p. 2c 'looked away > 1.5 s -> a rush, the clock from zero' (24.12): in the trial he still backs away, only his camera is off the bear - that is 'looked away'. Off - it counted as 'turned his back and walks off' -> stalking (test 24.12: camera 87 deg off, S+Shift).")]
+    public bool backingIsNotLeaving = true;
+    [Tooltip("24.12: Good, face to face it never 'loses' him by the clock (15 s): out of sight - its own bush -> steps aside, hid -> checks the place (07 p. 9), the same meeting. Off - after 15 s it searched and the meeting began anew with the next number (test 24.12: he stood 12 m away, its own bush in the way).")]
+    public bool faceOffKeepsContact = true;
     [Tooltip("It let him go: once he is out of its sight it ignores him this long (s, random) - he may even run - then patrols. Longer is silly: he could run at it unnoticed (29.11).")]
     public Vector2 graceTime = new Vector2(5f, 10f);
     [Tooltip("07 p. 1c (29.11): he stands farther than this (m) after orientTime s - it does not stare from afar: walks at him to this distance, then p. 3.")]
@@ -552,7 +558,9 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         started = true;
         Knowledge.SetLoseContactTime(loseContactTime);
         finds = 0;
-        ResetHidingCheck();                                 // 22.12 (D-122)
+        bool sameMeeting = TakeResume();                    // 24.12 (D-127)
+        if (!sameMeeting)
+            ResetHidingCheck();                             // 22.12 (D-122)
         repathTimer = 0f;
 
         float distance = hasPending ? pendingDistance : DistanceToPlayer();
@@ -560,7 +568,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         float escapeTime = hasPending ? pendingEscapeTime : -1f;
         hasPending = false;
 
-        StartFaceOff(distance, why, escapeTime, true);
+        StartFaceOff(distance, why, escapeTime, !sameMeeting);
     }
 
     private void OnDisable()
@@ -665,6 +673,8 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         advancedLevel = 0;
         advanceUntil = -1f;
         ownBlockedFor = 0f;
+        comeOutTries = 0;
+        comingOut = false;
         float sinceLast = Time.time - faceOffEndedAt;
         // 29.11: back from a chase (he ran, then turned to face it) - the same meeting goes on, not a second one.
         impatient = Mood == BearMoodLevel.Good && !testFirstMeetingOnly && !wrongStart && (releasedOnce || sinceLast <= secondMeetingMemory);
@@ -735,6 +745,10 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         // 07 p. 8 (23.12, D-125): meeting 2+, he runs or backs away with S while an
         // action plays - answered at once, not after it. Off - as before.
         if (AnswersAtOnce(act))
+            return;
+
+        // 24.12 (D-128): its own bush hides it from him - no threats inside, it comes out at him.
+        if (ComesOutOfBush(act, player, distance))
             return;
 
         // What the player sees (D-76). An action is never cut (25.11):
@@ -858,6 +872,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
                     return;                                 // a short look where he goes
 
                 Log("he backed away, then turned and walks off - stalks him (07 p. 4)");
+                MarkInterrupted();
                 ChangeState(BearState.Stalk);
                 return;
             }
@@ -929,6 +944,9 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
     // Steps 2-3 m to the side from where the line to him is clear.
     private void RegainSight()
     {
+        if (StartComingOut())                               // 24.12 (D-128): out at him; no way - aside, as before
+            return;
+
         Vector3 player = Knowledge.Player.position + Vector3.up * 1.2f;
         Vector3 toHim = player - transform.position;
         toHim.y = 0f;
@@ -1101,7 +1119,10 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
             if (OwnBlocked())
                 return;
             hiddenTimer += Time.deltaTime;
-            if (hiddenTimer >= hiddenTime)
+            // 24.12: 'on its hind legs it does not walk' (07, 9.12) - first it comes down, then leaves
+            // (test 24.12: it let him go while rearing up and rode off on its hind legs for ~4 s).
+            bool stillUp = noStepWhileShowing && display != null && display.IsBusy && hiddenTimer < hiddenTime + 10f;
+            if (hiddenTimer >= hiddenTime && !stillUp)
             {
                 if (impatient)
                     EndLaterMeeting("it watched him go - he is out of its sight");
@@ -1361,7 +1382,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
             Attack("he turned and ran during the trial (07 p. 2c)");
             return;
         }
-        if (act == PlayerAction.WalksAway && reaction.TimeInCurrent >= bluffConfirm)
+        if (act == PlayerAction.WalksAway && reaction.TimeInCurrent >= bluffConfirm && !BacksWithEyesOff())
         {
             ToStalk("he turned his back and walks off during the trial - stalks him (07 p. 4)");
             return;
@@ -1553,6 +1574,8 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         SetPhase(Phase.Withdraw);
         unseenFor = 0f;
         departing = true;
+        if (departKeepsContact)
+            Knowledge.SetLoseContactTime(9999f);            // FinishRelease ends it, not "lost him" (24.12); OnDisable puts it back
         Vector3 away = Flat(transform.position - player);
         withdrawPoint = transform.position + (away.sqrMagnitude > 0.01f ? away.normalized : -transform.forward) * departDistance;
         if (NavMesh.SamplePosition(withdrawPoint, out NavMeshHit hit, 8f, NavMesh.AllAreas))
@@ -1651,6 +1674,19 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         if (!Advancing)
             RegainSight();
         return true;
+    }
+
+    // 24.12 (07 p. 2c): he moves backwards or sideways to his own look (S, A / D) - he
+    // did not turn and walk off, he only looks elsewhere. Walks off = goes where he looks.
+    private bool BacksWithEyesOff()
+    {
+        if (!backingIsNotLeaving)
+            return false;
+        Vector3 look = Knowledge.PlayerLookDirection;
+        Vector3 move = Flat(Knowledge.LastKnownVelocity);
+        if (look == Vector3.zero || move.sqrMagnitude < 0.01f)
+            return false;
+        return Vector3.Angle(look, move) > 60f;
     }
 
     // He faces the bear (his body, within lookAwayAngle).
@@ -1960,6 +1996,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
     // 07 p. 8 (1.12): side-on, a huff (the gesture), then it walks some way off from him.
     private void StartLaterDepart(string why)
     {
+        meetingInterrupted = false;                         // it walks off by itself - finished (24.12)
         Vector3 player = Knowledge.EstimatePlayerPosition(3f);
         SetPhase(Phase.Withdraw);
         unseenFor = 0f;
@@ -2196,6 +2233,10 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
             return;
         }
 
+        // 24.12 (07 p. 2c): in the trial backing with the camera off the bear is "looked away", not "turned his back".
+        if (act == PlayerAction.WalksAway && goodStep == GoodStep.Trial && Mood == BearMoodLevel.Good && BacksWithEyesOff())
+            return;
+
         if (act == PlayerAction.WalksAway || act == PlayerAction.RunsAway)
         {
             if (turnedAwayAt < 0f)
@@ -2223,6 +2264,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
                     return;
                 }
                 Log("he backed away, then turned away and went out of sight - the bear does not understand, stalks again");
+                MarkInterrupted();
                 ChangeState(BearState.Stalk);
                 return;
 
@@ -2608,6 +2650,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
 
     private void ToStalk(string why)
     {
+        MarkInterrupted();                                  // 24.12 (D-127)
         if (impatient && Mood == BearMoodLevel.Good)
         {
             EndLaterMeeting(why);                           // 07 p. 8 (30.11): after a meeting 2+ - from afar
@@ -2635,6 +2678,8 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         phaseStart = Time.time;
         repathTimer = 0f;
         approachFrom = -1f;
+        if (faceOffKeepsContact && Mood == BearMoodLevel.Good)      // 24.12; Check and StartDepart set their own after this
+            Knowledge.SetLoseContactTime(newPhase == Phase.FaceOff ? 9999f : loseContactTime);
 
         // Leaves, searches, wanders: no standing threats.
         if (newPhase != Phase.FaceOff && display != null)

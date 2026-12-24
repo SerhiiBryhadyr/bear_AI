@@ -31,6 +31,8 @@ public class BearThreatAnimator : MonoBehaviour
     public float blend = 0.25f;
     [Tooltip("Moving faster than this (m/s) in the angry stance -> back to Locomotion.")]
     public float moveSpeed = 0.4f;
+    [Tooltip("07 'on its hind legs it does not walk' (9.12), for every state at once (24.12): while it rears up, stands or comes down it does not move from the spot; then it goes on. Only a chase is not held. Off - as before 24.12 (test 24.12: rode off on its hind legs from the face-off to patrol and in stalking).")]
+    public bool holdOnHindLegs = true;
     [Tooltip("Log every action: [ThreatAnim].")]
     public bool logActions = true;
 
@@ -45,6 +47,14 @@ public class BearThreatAnimator : MonoBehaviour
 
     private static readonly string[] OneShotNames = { "HindUp", "HindLook", "HindDown", "Startle", "AngryIn", "AngryPeer", "AngryOut", "PawSlam", "Lunge" };
     private static readonly string[] AngryNames = { "AngryIn", "AngryIdle", "AngryPeer", "PawSlam", "Lunge" };   // end in the stance
+
+    private static readonly string[] HindNames = { "HindUp", "HindLook", "HindDown" };
+
+    private readonly HashSet<int> hind = new HashSet<int>();
+    private bool requestedHind;
+    private bool holdingStill;
+    private float heldSince;
+    private BearAI bearAI;
 
     private readonly HashSet<int> oneShots = new HashSet<int>();
     private readonly HashSet<int> angry = new HashSet<int>();
@@ -74,6 +84,9 @@ public class BearThreatAnimator : MonoBehaviour
     // (25.11: asking again every frame restarted the blend - the legs froze, it slid).
     public bool InThreat => Ready && !GoingToLocomotion && (Time.time < requestHold || InState(all));
 
+    // On its hind legs: rising, standing, coming down (until it blends back to walking).
+    public bool OnHindLegs => Ready && !GoingToLocomotion && (Time.time < requestHold ? requestedHind : InState(hind));
+
     private bool GoingToLocomotion => animator.IsInTransition(0) &&
                                       animator.GetNextAnimatorStateInfo(0).fullPathHash == locomotionHash;
 
@@ -83,6 +96,7 @@ public class BearThreatAnimator : MonoBehaviour
     private void Start()
     {
         movement = GetComponent<BearMovement>();
+        bearAI = GetComponent<BearAI>();
         voice = BearVoice.On(gameObject);
         if (animator == null)
             animator = GetComponentInChildren<Animator>();
@@ -97,6 +111,8 @@ public class BearThreatAnimator : MonoBehaviour
             oneShots.Add(Hash(name));
         foreach (string name in AngryNames)
             angry.Add(Hash(name));
+        foreach (string name in HindNames)
+            hind.Add(Hash(name));
         all.UnionWith(oneShots);
         all.UnionWith(angry);
 
@@ -130,6 +146,31 @@ public class BearThreatAnimator : MonoBehaviour
     }
 
     // ---------------------------------------------------------------
+    // 24.12 (07, 9.12): on its hind legs it does not walk - one place for all
+    // states. After every Update: the state's MoveTo of this frame is done.
+    // ---------------------------------------------------------------
+    private void LateUpdate()
+    {
+        bool chase = bearAI != null && bearAI.StateMachine != null && bearAI.StateMachine.CurrentState == BearState.Chase;
+        bool hold = holdOnHindLegs && !chase && OnHindLegs;
+
+        if (hold)
+        {
+            if (!holdingStill)
+                heldSince = Time.time;
+            holdingStill = true;
+            movement.HoldStill();
+        }
+        else if (holdingStill)
+        {
+            holdingStill = false;
+            movement.ReleaseHold();
+            if (logActions)
+                Debug.Log("[ThreatAnim] down from its hind legs after " + (Time.time - heldSince).ToString("F1") + " s - may move" + (chase ? " (chase)" : ""));
+        }
+    }
+
+    // ---------------------------------------------------------------
     // Requests.
     // ---------------------------------------------------------------
     public void Play(string action)
@@ -147,6 +188,7 @@ public class BearThreatAnimator : MonoBehaviour
         animator.CrossFadeInFixedTime(hash, blend, 0);
         requestHold = Time.time + 0.15f;
         requestedAngry = System.Array.IndexOf(AngryNames, action) >= 0;
+        requestedHind = System.Array.IndexOf(HindNames, action) >= 0;
 
         if (logActions)
             Debug.Log("[ThreatAnim] " + action);

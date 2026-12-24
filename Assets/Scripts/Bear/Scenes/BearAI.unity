@@ -501,6 +501,8 @@ MonoBehaviour:
   noticedReactTime: 0.7
   noticedReactAngle: 45
   reactInstantOnlyNear: 1
+  pauseLookOnBlink: 1
+  lookBlinkTime: 3
   logSoundContacts: 1
 --- !u!114 &694889784
 MonoBehaviour:
@@ -586,6 +588,8 @@ MonoBehaviour:
   bodyOffset: {x: 0, y: 0.9, z: 0}
   rearOffset: {x: 0, y: 0.9, z: -0.9}
   useForChecks: 1
+  fixedFrontPad: 0.3
+  fixedRearPad: 0.3
 --- !u!114 &694889798
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -702,6 +706,14 @@ MonoBehaviour:
   hideWalkIfCloser: 12
   coverReadTime: {x: 3, y: 5}
   impatienceTime: 12
+  impatienceThroughBlinks: 1
+  stillBlindTime: 8
+  stillSamePlace: 1.5
+  closeFindHold: 1
+  closeFindRange: 10
+  closeFindFaceOff: 4
+  closeFindMoveSpeed: 0.5
+  closeFindFromBody: 1
   goodFaceOffDistance: 35
   onShowMaxSpeed: 1.8
   onShowVisible: 0.3
@@ -754,6 +766,9 @@ MonoBehaviour:
   slowBackSpeed: 2.5
   towardAngle: 60
   facingAngle: 60
+  sideStepIsNotRetreat: 1
+  sideStepAngle: 110
+  sideStepTime: 5
   confirmTime: 0.3
   velocitySmoothing: 0.15
   lostAfter: 1
@@ -919,6 +934,11 @@ MonoBehaviour:
   reactionDelay: 0.8
   approachAttackSpeed: 1
   approachGain: 2
+  approachCounting: 1
+  approachLevel1: 1.5
+  approachLevel2: 3
+  approachWarnAt: 4
+  approachAttackAfterWarn: 2
   backedAwayTime: 1
   goodMercy: 0.95
   mediumMercy: 0.5
@@ -971,6 +991,7 @@ MonoBehaviour:
   shortTrialMaxRushes: 2
   standWarnAfter: {x: 2, y: 3}
   impatientAttackAfter: 3
+  answerAtOnce: 1
   laterLungeDistance: 20
   glanceEvery: {x: 3, y: 4}
   glanceTime: 1
@@ -986,6 +1007,8 @@ MonoBehaviour:
   followCatchUp: 1.5
   followMaxSpeed: 5
   trialTime: 25
+  fullTrialRushes: 2
+  rushFromBody: 1
   rushEvery: {x: 5, y: 8}
   rushStopDistance: {x: 6, y: 8}
   lastRushDistance: {x: 5, y: 6.5}
@@ -1016,6 +1039,24 @@ MonoBehaviour:
   bluffChargeChance: 0.1
   turnSpeed: 180
   repathInterval: 0.25
+  checkHidingPlace: 1
+  checkTrotSpeed: 5
+  checkWalkSpeed: 1.8
+  checkWalkWithin: 6
+  checkArriveWithin: 2.5
+  scareDistance: 8
+  scareSlamWithin: 3.5
+  scareTime: 3
+  scareTimeLeaving: 6
+  scareRunAfter: 1
+  scareSamePlace: 3
+  stillHidingShare: 0.85
+  searchPlaces: 4
+  searchRadius: 15
+  searchShift: 6
+  searchSpeed: 3
+  searchLookTime: 1
+  searchMaxTime: 30
 --- !u!114 &694889849
 MonoBehaviour:
   m_ObjectHideFlags: 0

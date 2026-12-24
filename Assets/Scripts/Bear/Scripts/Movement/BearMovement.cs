@@ -80,6 +80,35 @@ public class BearMovement : MonoBehaviour
         agent.isStopped = false;
     }
 
+    // ---------------------------------------------------------------
+    // Hold (24.12, BearThreatAnimator): on its hind legs the bear does not
+    // walk, whatever the state asks. Called every LateUpdate - after the
+    // state's MoveTo of this frame; the route is kept. ReleaseHold walks on,
+    // if the state still wants to go.
+    // ---------------------------------------------------------------
+    private bool heldRoute;
+
+    public void HoldStill()
+    {
+        if (agent == null || !agent.isOnNavMesh)
+            return;
+
+        if (!agent.isStopped)
+        {
+            heldRoute = true;
+            agent.isStopped = true;
+        }
+        else if (!agent.hasPath && !agent.pathPending)
+            heldRoute = false;                              // the state stopped it itself
+    }
+
+    public void ReleaseHold()
+    {
+        if (heldRoute && agent != null && agent.isOnNavMesh)
+            agent.isStopped = false;
+        heldRoute = false;
+    }
+
     public bool HasReachedDestination()
     {
         if (agent == null)

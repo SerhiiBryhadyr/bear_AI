@@ -10,6 +10,9 @@
 // level, and an ordinary model has no such data: the tree collapsed into
 // a point and lines flew through the air (24.12). They stay without the
 // fade, but change farther away, where the jump is smaller.
+// A skipped level (Conifer, Cypress: LOD 1 ended exactly where it began,
+// so the tree jumped from LOD 0 straight to the rough LOD 2) gets its own
+// distance back.
 // Before the change the prefabs are copied to Library/TreeLodBackup;
 // 2. Restore puts them back exactly as they were.
 // =====================================================================
@@ -55,6 +58,14 @@ public static class TreeLodFade
                         changed = later = true;
                         continue;
                     }
+                    if (FillSkipped(group))
+                    {
+                        changed = true;
+                        log.Append("  ").Append(Path.GetFileNameWithoutExtension(path)).Append(": the skipped level is back, heights ");
+                        foreach (LOD lod in group.GetLODs())
+                            log.Append(lod.screenRelativeTransitionHeight.ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+                        log.Append('\n');
+                    }
                     if (group.fadeMode == LODFadeMode.CrossFade && group.animateCrossFading)
                         continue;
                     group.fadeMode = LODFadeMode.CrossFade;
@@ -96,6 +107,25 @@ public static class TreeLodFade
                         return true;
             }
         return false;
+    }
+
+    // A level that ends where the previous one ends is never seen: move its
+    // end to the middle between its neighbours
+    static bool FillSkipped(LODGroup group)
+    {
+        LOD[] lods = group.GetLODs();
+        bool filled = false;
+        for (int i = 1; i < lods.Length - 1; i++)
+        {
+            float before = lods[i - 1].screenRelativeTransitionHeight, after = lods[i + 1].screenRelativeTransitionHeight;
+            if (lods[i].screenRelativeTransitionHeight < before * 0.98f || after >= before * 0.9f || lods[i].renderers.Length == 0)
+                continue;
+            lods[i].screenRelativeTransitionHeight = Mathf.Sqrt(before * after);
+            filled = true;
+        }
+        if (filled)
+            group.SetLODs(lods);
+        return filled;
     }
 
     // Every change ~1.7 times farther; the last height (disappears) stays

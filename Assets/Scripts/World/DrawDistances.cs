@@ -53,6 +53,12 @@ public class DrawDistances : MonoBehaviour
     public bool matchSky = true;
     [Tooltip("До цієї висоти (градуси над горизонтом) небо повністю кольору туману. Далі плавно відкривається до Haze Height неба (34)")]
     [Range(1f, 25f)] public float skyFogHeight = 8f;
+    [Tooltip("У долині серпанок сам піднімається до верхівок дерев на схилах навколо (D-113). Знято — завжди Sky Fog Height")]
+    public bool followHills = true;
+    [Tooltip("Найвище, куди може піднятися суцільний серпанок (градуси): вище — туман з'їсть місяць і зорі")]
+    [Range(8f, 45f)] public float highestSkyFog = 28f;
+    [Tooltip("Висота дерев на гребенях (м), яку додаємо до рельєфу")]
+    [Min(0f)] public float treeTop = 25f;
 
     [Header("Що вважати дрібною рослинністю")]
     [Tooltip("Частина назви об'єкта або меша. Об'єкти з колайдером не беруться ніколи")]
@@ -78,6 +84,9 @@ public class DrawDistances : MonoBehaviour
     bool fogTaken;
     Material oldSky;                                // небо з пресета (файл не змінюємо)
     Material ourSky;                                // його копія на час Play
+    float skyFogNow = -1f;                          // суцільний серпанок зараз (градуси), рухається плавно
+    float skyFogWanted;                             // куди рухається
+    float nextLook;                                 // коли знову міряти схили
 
     // Останні застосовані числа: зміна в Inspector під час Play діє одразу
     float usedSmall, usedBushes, usedBeyond, usedFogEnd;
@@ -216,6 +225,7 @@ public class DrawDistances : MonoBehaviour
     // множник 1 і суцільний серпанок до Sky Fog Height. Файл неба не чіпаємо.
     static readonly int HazeBrightness = Shader.PropertyToID("_HazeBrightness");
     static readonly int HazeFull = Shader.PropertyToID("_HazeFull");
+    static readonly int HazeHeight = Shader.PropertyToID("_HazeHeight");
 
     Color SkyFog(Color fog)
     {
@@ -236,10 +246,64 @@ public class DrawDistances : MonoBehaviour
             ourSky.SetFloat(HazeBrightness, 1f);
             RenderSettings.skybox = ourSky;
         }
-        ourSky.SetFloat(HazeFull, skyFogHeight);
+        FollowHills();
+        ourSky.SetFloat(HazeFull, skyFogNow);
+        // Перехід до чистого неба лишається таким самим широким (~26°)
+        ourSky.SetFloat(HazeHeight, Mathf.Max(oldSky.GetFloat(HazeHeight), skyFogNow + 26f));
         float brighter = oldSky.GetFloat(HazeBrightness);
         Color linear = fog.linear;
         return new Color(linear.r * brighter, linear.g * brighter, linear.b * brighter, 1f).gamma;
+    }
+
+    // ===== Серпанок за рельєфом (D-113) =====
+    // Двічі на секунду дивимось навколо на відстані, де туман уже густий
+    // (3/4 і весь Fog End): під яким кутом видно верхівки дерев на схилах.
+    // Найвищий кут — до нього небо має бути кольору туману. На рівному це
+    // ~8-10°, унизу долини — більше. Зміна плавна, за кілька секунд.
+    void FollowHills()
+    {
+        if (!followHills)
+        {
+            skyFogNow = skyFogHeight;
+            return;
+        }
+        if (Time.time >= nextLook)
+        {
+            nextLook = Time.time + 0.5f;
+            Vector3 eye = cam.transform.position;
+            float highest = skyFogHeight;
+            for (int side = 0; side < 24; side++)
+            {
+                float turn = side * 15f * Mathf.Deg2Rad;
+                for (int step = 0; step < 2; step++)
+                {
+                    float distance = fogEnd * (step == 0 ? 0.75f : 1f);
+                    var place = new Vector3(eye.x + Mathf.Sin(turn) * distance, 0f, eye.z + Mathf.Cos(turn) * distance);
+                    if (GroundAt(place, out float ground))
+                        highest = Mathf.Max(highest, Mathf.Atan2(ground + treeTop - eye.y, distance) * Mathf.Rad2Deg);
+                }
+            }
+            skyFogWanted = Mathf.Min(highest, highestSkyFog);
+        }
+        skyFogNow = skyFogNow < 0f
+            ? skyFogWanted                          // старт — одразу
+            : Mathf.Lerp(skyFogNow, skyFogWanted, 1f - Mathf.Exp(-0.7f * Time.deltaTime));
+    }
+
+    static bool GroundAt(Vector3 place, out float height)
+    {
+        foreach (Terrain terrain in Terrain.activeTerrains)
+        {
+            if (terrain.terrainData == null)
+                continue;
+            Vector3 corner = terrain.transform.position, size = terrain.terrainData.size;
+            if (place.x < corner.x || place.z < corner.z || place.x > corner.x + size.x || place.z > corner.z + size.z)
+                continue;
+            height = corner.y + terrain.SampleHeight(place);
+            return true;
+        }
+        height = 0f;
+        return false;
     }
 
     void GiveSkyBack()

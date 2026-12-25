@@ -98,6 +98,10 @@ public class PlayerBushes : MonoBehaviour
     [Tooltip("Each clip starts from a random moment in its first part (0..this share of its length) - no repeated attack.")]
     [Range(0f, 0.8f)] public float randomStart = 0.4f;
 
+    [Header("Bear in another scene")]
+    [Tooltip("No bear at the start (build: its scene loads later) - look again every second. Off - as before 25.12.")]
+    public bool keepLookingForBear = true;
+
     [Header("Debug")]
     public bool logBushes = true;
     [Tooltip("Scene view: green circle - how far the last rustle was heard (0.3 s).")]
@@ -113,6 +117,7 @@ public class PlayerBushes : MonoBehaviour
     private PlayerController player;
     private CharacterController controller;
     private BearHearing[] bears;
+    private float bearSearchTimer;
     private readonly AudioSource[] sources = new AudioSource[2];   // two - for the crossfade
     private readonly float[] clipGain = new float[2];               // crossfade share of each (0..1)
     private int current;                                            // the source playing the newest clip
@@ -206,6 +211,9 @@ public class PlayerBushes : MonoBehaviour
     {
         float dt = Time.deltaTime;
 
+        if (keepLookingForBear && bears.Length == 0)
+            RetryFindBears();
+
         Vector3 delta = transform.position - lastPosition;
         delta.y = 0f;                       // only horizontal movement counts
         lastPosition = transform.position;
@@ -218,6 +226,24 @@ public class PlayerBushes : MonoBehaviour
         UpdateRustle(dt);
         UpdateSound(dt);
         UpdateLog(dt);
+    }
+
+    // ---------------------------------------------------------------
+    // 25.12: in the build the bear's scene loads after the map, so Start
+    // may find no bear. Then look again every second (the same way as
+    // PlayerBehaviorTracker). A bear found in Start -> never called.
+    // ---------------------------------------------------------------
+    private void RetryFindBears()
+    {
+        bearSearchTimer -= Time.deltaTime;
+        if (bearSearchTimer > 0f)
+            return;
+
+        bearSearchTimer = 1f;
+        bears = FindObjectsByType<BearHearing>(FindObjectsSortMode.None);
+
+        if (bears.Length > 0)
+            Debug.Log("[Bush] bear found later - it hears the rustle now.");
     }
 
     // ---------------------------------------------------------------

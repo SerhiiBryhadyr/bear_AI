@@ -663,6 +663,9 @@ MonoBehaviour:
   allowRearUp: 1
   allowHeadOut: 1
   oldNoticeAnyFaceOffExit: 1
+  meetingByHisLook: 1
+  newMeetingAfter: 7
+  sameMeetingLook: 3
   walkingGuess: 1
   guessKeepSpeedTime: 3
   guessMaxDistance: 60
@@ -1022,6 +1025,9 @@ MonoBehaviour:
   departDistance: 30
   departSpeed: 1.8
   departMaxTime: 20
+  departKeepsContact: 1
+  backingIsNotLeaving: 1
+  faceOffKeepsContact: 1
   graceTime: {x: 5, y: 10}
   closeInDistance: 20
   closeInSpeed: 1.8
@@ -1057,6 +1063,11 @@ MonoBehaviour:
   searchSpeed: 3
   searchLookTime: 1
   searchMaxTime: 30
+  comeOutOfBush: 1
+  comeOutKeep: 8
+  comeOutMax: 7
+  comeOutSpeed: 1.8
+  comeOutSeen: 0.6
 --- !u!114 &694889849
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -1418,6 +1429,28 @@ MonoBehaviour:
   soundMinDistance: 2
   soundMaxDistance: 25
   log: 1
+--- !u!114 &694889879
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 694889739}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 073c8a179478141649e957ba2270909e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  usePatience: 1
+  startMistakes: 0
+  attackChance:
+  - 0
+  - 0
+  - 0
+  - 0.15
+  - 0.25
+  - 0.35
+  - 0.5
 --- !u!1 &728657698
 GameObject:
   m_ObjectHideFlags: 0
@@ -2513,6 +2546,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8204197503717511267, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       insertIndex: -1
       addedObject: {fileID: 694889878}
+    - targetCorrespondingSourceObject: {fileID: 8204197503717511267, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 694889879}
   m_SourcePrefab: {fileID: 100100000, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
 --- !u!4 &1863984813222322939 stripped
 Transform:

@@ -29,6 +29,10 @@ public class PlayerFootsteps : MonoBehaviour
     public float walkStepLength = 1.6f;    // also used for both backward modes
     public float runStepLength = 2.4f;
 
+    [Header("Bear in another scene")]
+    [Tooltip("No bear at the start (build: its scene loads later) - look again every second. Off - as before 25.12.")]
+    public bool keepLookingForBear = true;
+
     [Header("Debug")]
     public bool logSteps = false;          // write every step to the Console
     public bool drawStepRadius = true;     // Scene view: circle of the last step
@@ -36,6 +40,7 @@ public class PlayerFootsteps : MonoBehaviour
     private PlayerController player;
     private CharacterController controller;
     private BearHearing[] bears;
+    private float bearSearchTimer;
 
     private Vector3 lastPosition;
     private float distanceSinceStep;
@@ -65,6 +70,9 @@ public class PlayerFootsteps : MonoBehaviour
     // ---------------------------------------------------------------
     private void Update()
     {
+        if (keepLookingForBear && bears.Length == 0)
+            RetryFindBears();
+
         Vector3 delta = transform.position - lastPosition;
         delta.y = 0f;                       // only horizontal movement counts
         lastPosition = transform.position;
@@ -83,6 +91,24 @@ public class PlayerFootsteps : MonoBehaviour
             distanceSinceStep -= stepLength;
             MakeStep(mode);
         }
+    }
+
+    // ---------------------------------------------------------------
+    // 25.12: in the build the bear's scene loads after the map, so Start
+    // may find no bear. Then look again every second (the same way as
+    // PlayerBehaviorTracker). A bear found in Start -> never called.
+    // ---------------------------------------------------------------
+    private void RetryFindBears()
+    {
+        bearSearchTimer -= Time.deltaTime;
+        if (bearSearchTimer > 0f)
+            return;
+
+        bearSearchTimer = 1f;
+        bears = FindObjectsByType<BearHearing>(FindObjectsSortMode.None);
+
+        if (bears.Length > 0)
+            Debug.Log("PlayerFootsteps: bear found later - it hears the steps now.");
     }
 
     // One step: build the SoundEvent and give it to every bear.

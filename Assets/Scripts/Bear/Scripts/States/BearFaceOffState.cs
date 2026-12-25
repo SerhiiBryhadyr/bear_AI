@@ -384,6 +384,7 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
     private bool hindWaitLogged;            // 07 (9.12): 'waits until it is down' said once
     private BearBodyPoints bodyPoints;
     private BearCoverFinder cover;
+    private BearPatience patience;          // 25.12 (D-130)
 
     private Phase phase;
     private float phaseStart;
@@ -513,6 +514,13 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
         {
             cover = gameObject.AddComponent<BearCoverFinder>();
             Debug.Log("BearFaceOffState: BearCoverFinder added in Play - add it to the bear to keep its settings.");
+        }
+
+        patience = GetComponent<BearPatience>();
+        if (patience == null)
+        {
+            patience = gameObject.AddComponent<BearPatience>();
+            Debug.Log("BearFaceOffState: BearPatience added in Play - add it to the bear to keep its settings.");
         }
 
         if (reaction == null)
@@ -1609,6 +1617,13 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
 
     private void GoodBluff(string why)
     {
+        // 25.12 (D-130, 07 p. 8): it remembers his mistakes - out of patience, it attacks for real.
+        if (patience.MistakeEndsInAttack("S"))
+        {
+            Attack("out of patience after " + patience.Mistakes.ToString("0.#") + " mistakes - " + why + " (07 p. 8, D-130)");
+            return;
+        }
+
         if (chase != null && !chase.FindVeer(Knowledge.EstimatePlayerPosition(3f), out _))
         {
             Attack("bluff charge (" + why + "), but NO ROOM TO VEER OFF (walls on both sides) - attacks for real (07, 29.11)");

@@ -80,6 +80,10 @@ public class BearChaseState : BearStateBehaviour
     public Vector2 mercySideStep = new Vector2(5f, 7f);
     [Tooltip("Room to veer off (29.11): the NavMesh path sideways and on may be at most this many times longer than straight - else it is a wall, no bluff, attack.")]
     public float veerDetour = 1.6f;
+    [Tooltip("27.12: the points aside are taken at the real height of the ground (a gentle slope is not a wall) and room at ANY of the distances below is enough. Off - exactly as before 27.12: at the bear's own height, 20 m only.")]
+    public bool veerOnGround = true;
+    [Tooltip("Room to run into the forest after the step aside (m): the first distance that is free on either side.")]
+    public float[] veerRoom = { 20f, 12f, 8f };
     [Tooltip("Mercy run at most this long (s), then it lets the player go.")]
     public float mercyRunTime = 6f;
     [Tooltip("Attack placeholder: stands this long (s) after catching up, then lets the player go.")]
@@ -494,6 +498,9 @@ public class BearChaseState : BearStateBehaviour
     // or a path more than veerDetour times longer than the straight line.
     public bool FindVeer(Vector3 player, out Vector3 sideDirection)
     {
+        if (veerOnGround)
+            return FindVeerOnGround(player, out sideDirection);     // 27.12
+
         Vector3 toHim = Flat(player - transform.position);
         Vector3 fwd = toHim.sqrMagnitude > 0.01f ? toHim.normalized : transform.forward;
         Vector3 square = Vector3.Cross(Vector3.up, fwd);
@@ -518,6 +525,66 @@ public class BearChaseState : BearStateBehaviour
         Debug.Log("[Chase] veer check failed (29.11 diagnosis): " + why);
         sideDirection = Vector3.zero;
         return false;
+    }
+
+    // ---------------------------------------------------------------
+    // 27.12: the same question, but the points lie ON THE GROUND. Before,
+    // they were at the bear's own height and the NavMesh was looked for
+    // only 2-4 m around them: on a slope of ~9 deg the ground 27 m aside
+    // is 4-5 m lower or higher -> "no NavMesh there" on both sides -> a
+    // bluff became a real attack. Real walls still block: there the
+    // NavMesh has no path (or a long detour).
+    // The longest free run first; either side is good.
+    // ---------------------------------------------------------------
+    private bool FindVeerOnGround(Vector3 player, out Vector3 sideDirection)
+    {
+        Vector3 toHim = Flat(player - transform.position);
+        Vector3 fwd = toHim.sqrMagnitude > 0.01f ? toHim.normalized : transform.forward;
+        Vector3 square = Vector3.Cross(Vector3.up, fwd);
+        float first = Random.value < 0.5f ? 1f : -1f;
+        string why = "";
+
+        foreach (float room in veerRoom)
+        {
+            for (int k = 0; k < 2; k++)
+            {
+                Vector3 dir = square * (k == 0 ? first : -first);
+                Vector3 aside = OnGround(transform.position + dir * mercySideStep.y);
+                Vector3 beyond = OnGround(aside + (dir - fwd * 0.3f).normalized * room);
+                string height = " (ground " + (beyond.y - transform.position.y).ToString("+0.0;-0.0") + " m from the bear)";
+
+                bool stepOk = PathOk(transform.position, aside);
+                if (stepOk && PathOk(aside, beyond))
+                {
+                    Debug.Log("[Chase] veer check: room for " + room.ToString("F0") + " m, side " + (k == 0 ? "1" : "2") + height);
+                    sideDirection = dir;
+                    return true;
+                }
+                why += (why == "" ? "" : "; ") + "side " + (k == 0 ? "1" : "2") + ", " +
+                       (stepOk ? room.ToString("F0") + " m" : "the step aside") + height + " - " + pathFail;
+            }
+        }
+
+        Debug.Log("[Chase] veer check failed (on the ground, 27.12): " + why);
+        sideDirection = Vector3.zero;
+        return false;
+    }
+
+    // The same point at the height of the terrain under it. No terrain there - as it was.
+    private static Vector3 OnGround(Vector3 point)
+    {
+        foreach (Terrain terrain in Terrain.activeTerrains)
+        {
+            if (terrain.terrainData == null)
+                continue;
+            Vector3 corner = terrain.transform.position;
+            Vector3 size = terrain.terrainData.size;
+            if (point.x < corner.x || point.z < corner.z || point.x > corner.x + size.x || point.z > corner.z + size.z)
+                continue;
+            point.y = corner.y + terrain.SampleHeight(point);
+            break;
+        }
+        return point;
     }
 
     private bool PathOk(Vector3 from, Vector3 to)

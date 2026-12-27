@@ -19,6 +19,30 @@ public class BearDebugHud : MonoBehaviour
     [Tooltip("Top-left corner of the line (pixels).")]
     public Vector2 position = new Vector2(12f, 10f);
 
+    // 27.12: big words in the middle for a few seconds (the hunt: BURST, DODGED...).
+    private static string banner = "";
+    private static float bannerUntil;
+    private GUIStyle bannerStyle;
+
+    public static void Banner(string text, float seconds)
+    {
+        banner = text;
+        bannerUntil = Time.time + seconds;
+    }
+
+    private void DrawBanner()
+    {
+        if (Time.time >= bannerUntil)
+            return;
+        if (bannerStyle == null)
+            bannerStyle = new GUIStyle(GUI.skin.label) { fontSize = fontSize * 2, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperCenter };
+        Rect rect = new Rect(0f, Screen.height * 0.16f, Screen.width, fontSize * 4f);
+        bannerStyle.normal.textColor = Color.black;
+        GUI.Label(new Rect(rect.x + 2f, rect.y + 2f, rect.width, rect.height), banner, bannerStyle);
+        bannerStyle.normal.textColor = Color.yellow;
+        GUI.Label(rect, banner, bannerStyle);
+    }
+
     private BearAI bearAI;
     private BearVision vision;
     private BearBodyPoints body;
@@ -49,6 +73,8 @@ public class BearDebugHud : MonoBehaviour
     {
         if (!show)
             return;
+
+        DrawBanner();
 
         if (style == null)
             style = new GUIStyle(GUI.skin.label) { fontSize = fontSize, fontStyle = FontStyle.Bold };

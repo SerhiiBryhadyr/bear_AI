@@ -71,6 +71,10 @@ public static class BearThreatStatesBuilder
         // (02_High = 01_High in our FBX - checked 25.11, not used.)
         new Action("PawSlam",   "Attack_StandAngry_01_High", "AngryIdle"),
         new Action("Lunge",     "Attack_StandAngry_01_Low",  "AngryIdle"),
+        // The hunt (27.12, 10_Bear_Hunt p. 5.3): on the run - a low start, a leap with
+        // the paws up. They go back to the run by themselves; the hunt may cut them.
+        new Action("BurstStart", "Trans_Stand_to_Run",       Locomotion),
+        new Action("BurstLeap",  "Attack_Run_01_AttackF",    Locomotion, 1.3f),
     };
 
     [MenuItem("Tools/Bear/Build Threat States")]

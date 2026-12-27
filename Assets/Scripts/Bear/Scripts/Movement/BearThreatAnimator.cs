@@ -44,8 +44,11 @@ public class BearThreatAnimator : MonoBehaviour
     public const string AngryOut = "AngryOut";
     public const string PawSlam = "PawSlam";
     public const string Lunge = "Lunge";
+    // 27.12 (10_Bear_Hunt p. 5.3): on the run, asked for only by the hunt.
+    public const string BurstStart = "BurstStart";
+    public const string BurstLeap = "BurstLeap";
 
-    private static readonly string[] OneShotNames = { "HindUp", "HindLook", "HindDown", "Startle", "AngryIn", "AngryPeer", "AngryOut", "PawSlam", "Lunge" };
+    private static readonly string[] OneShotNames = { "HindUp", "HindLook", "HindDown", "Startle", "AngryIn", "AngryPeer", "AngryOut", "PawSlam", "Lunge", "BurstStart", "BurstLeap" };
     private static readonly string[] AngryNames = { "AngryIn", "AngryIdle", "AngryPeer", "PawSlam", "Lunge" };   // end in the stance
 
     private static readonly string[] HindNames = { "HindUp", "HindLook", "HindDown" };

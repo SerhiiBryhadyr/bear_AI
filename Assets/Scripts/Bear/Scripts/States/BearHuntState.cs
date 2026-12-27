@@ -5,15 +5,15 @@ using UnityEngine.AI;
 // BearHuntState - the open hunt (10_Bear_Hunt.md, D-73, D-115, D-133).
 // The player saw the bear and went away: no reason to hide any more.
 //
-// PART 1 (26.12) - the start and the pressure, no bursts yet:
+// PART 1 (26.12) - the start and the pressure (the bursts - part 2, BearHuntState.Bursts.cs):
 //   1. BREAK-OUT (p. 4): a roar and cracking bushes - "run now".
 //   2. PRESSURE (p. 5.1): the bear runs around him - left, right, behind -
 //      noisy; goes quiet and comes out on the other side. It PHYSICALLY
 //      crosses his path behind his back, never closer than crossBehind.
 //      Not a pendulum: it may stay on one side or drop behind and growl.
-//   3. He slows down to a walk (or stops) -> "SHOW would start": here the
-//      bursts of part 2 come. Until then it keeps running around him, and
-//      after noBurstTime falls silent, slips into the nearest thicket
+//   3. He slows down to a walk (or stops) -> the SHOW: the bursts of part 2,
+//      between them it runs around him. After noBurstTime without one, or
+//      after the last dodge, it falls silent, slips into the nearest thicket
 //      hidden from him and from there stalks him from afar (p. 7.2).
 //   4. No sight and no sound (p. 7.1): first on along his course, then
 //      arcs around the place where he must be - it never stands; loseTime -> BearKnowledge loses him -> search.
@@ -28,7 +28,7 @@ using UnityEngine.AI;
 //
 // Honest: where he is - only from BearKnowledge (sight, sound, a guess).
 // =====================================================================
-public class BearHuntState : BearStateBehaviour
+public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.cs, part 3 - .Thicket.cs (27.12)
 {
     public override BearState Id => BearState.Hunt;
 
@@ -159,6 +159,7 @@ public class BearHuntState : BearStateBehaviour
     private float leaveUntil;
     private string leaveWhy = "";
     private Vector3 leavePoint;
+    private bool inThicket;             // leavePoint is a thicket, not just "away"
     private BearCoverFinder cover;
     private Vector3 blindPoint;         // the next point of its arcs, no contact
     private float blindPointUntil = -1f;
@@ -203,9 +204,11 @@ public class BearHuntState : BearStateBehaviour
         blind = false;
         leaving = false;
         blindPointUntil = -1f;
+        holding = false;
         sprinting = false;
         quiet = false;
         repathAt = 0f;
+        StartBursts();
         tickAt = Time.time + 2f;
         voice = BearVoice.On(gameObject);
         display = GetComponent<BearThreatDisplay>();
@@ -261,7 +264,9 @@ public class BearHuntState : BearStateBehaviour
         if (ended || !Knowledge.HasLastKnownPosition || Knowledge.Player == null)
             return;
 
-        if (BodyDistance() <= contactDistance)
+        ReadHim();                                          // 27.12 (Bursts)
+
+        if (BodyDistance() <= contactDistance && !(useBursts && Committed))
         {
             End("CONTACT -> attack");
             if (chase != null)
@@ -279,6 +284,13 @@ public class BearHuntState : BearStateBehaviour
         if (!BreakOut(player))
             return;
 
+        if (holding)
+        {
+            UpdateHold(player);                             // 27.12 (Thicket)
+            Tick(player);
+            return;
+        }
+
         if (leaving)
         {
             SlipAway(player);
@@ -287,8 +299,18 @@ public class BearHuntState : BearStateBehaviour
 
         ReadHeading();
         ReadPace();
-        if (CheckEnd(player))
+        if (!Bursting && CheckEnd(player))
             return;
+
+        if (UpdateBursts(player))                           // 27.12 (Bursts)
+        {
+            if (!ended && !leaving)
+            {
+                UpdateSounds();
+                Tick(player);
+            }
+            return;
+        }
 
         if (IsBlind())
             RunBlind(player);
@@ -319,7 +341,7 @@ public class BearHuntState : BearStateBehaviour
         }
 
         brokeOut = true;
-        AudioClip roar = Pick(display != null ? display.attackRoarClips : null) ?? Pick(display != null ? display.roarClips : null);
+        AudioClip roar = NextRoar(display != null ? display.attackRoarClips : null) ?? Pick(display != null ? display.roarClips : null);
         voice.Play(roar, 1f);
         brokeOutNow = true;
         PlayBrush();
@@ -363,7 +385,7 @@ public class BearHuntState : BearStateBehaviour
         {
             show = true;
             noBurstSince = Time.time;
-            Log("SHOW would start (part 2): he slowed down " + (Time.time - startedAt).ToString("F0") + " s after the start - for now it keeps running around him");
+            Log("SHOW" + (useBursts ? "" : " would start (Use Bursts is off)") + ": he slowed down " + (Time.time - startedAt).ToString("F0") + " s after the start");
         }
     }
 
@@ -396,6 +418,7 @@ public class BearHuntState : BearStateBehaviour
         if (cover == null)
             cover = GetComponent<BearCoverFinder>();
         bool found = cover != null && cover.Find(player, out leavePoint, 0.03f);
+        inThicket = found;
         if (!found)
         {
             Vector3 away = Flat(transform.position - player);
@@ -416,7 +439,18 @@ public class BearHuntState : BearStateBehaviour
         if (!there && Time.time < leaveUntil)
             return;
 
-        End(leaveWhy + "; " + (there ? "in the thicket" : "did not get there in time") + ", " + FlatDistance(transform.position, player).ToString("F0") + " m from him");
+        if (there && holdInThicket && inThicket && faceOff != null && FlatDistance(transform.position, leavePoint) <= 3f)
+        {
+            StartHold(player);
+            return;
+        }
+
+        End(leaveWhy + "; " + (!there ? "did not get there in time" : inThicket ? "in the thicket" : "away, no thicket") + ", " + FlatDistance(transform.position, player).ToString("F0") + " m from him");
+        ToFarStalk();
+    }
+
+    private void ToFarStalk()
+    {
         if (stalk == null)
         {
             Knowledge.Release("the hunt is over (no BearStalkState)");
@@ -691,6 +725,7 @@ public class BearHuntState : BearStateBehaviour
         nextGrowl = Time.time + Random.Range(growlEvery.x, growlEvery.y);
         AudioClip clip = Pick(display != null ? display.growlClips : null);
         PlayAt(clip, 1f, 1f);
+
     }
 
     private void PlayBrush()
@@ -779,7 +814,7 @@ public class BearHuntState : BearStateBehaviour
                   " | " + FlatDistance(player, transform.position).ToString("F0") + " m, angle " + AngleNow(player).ToString("F0") +
                   " | bear " + Movement.CurrentSpeed.ToString("F1") + " m/s" + (sprinting ? " SPRINT" : "") + ", he " + Flat(Knowledge.LastKnownVelocity).magnitude.ToString("F1") +
                   " m/s | he sees it " + (playerSight != null ? Mathf.RoundToInt(playerSight.VisibleShare * 100f) + "%" : "?") +
-                  " | contact " + Knowledge.TimeSinceContact.ToString("F1") + " s ago" + (show ? " | show" : ""));
+                  " | contact " + Knowledge.TimeSinceContact.ToString("F1") + " s ago" + (show ? " | show" : "") + (Bursting ? " | burst " + burst : "") + (holding ? " | in the thicket" : ""));
     }
 
     private void Log(string text)
@@ -809,5 +844,7 @@ public class BearHuntState : BearStateBehaviour
         Gizmos.DrawWireSphere(goal, 0.6f);
         Gizmos.DrawLine(transform.position, goal);
         Gizmos.DrawRay(Knowledge.LastKnownPosition + Vector3.up, heading * 5f);
+        path.DrawGizmos(Knowledge.LastKnownPosition.y + 0.5f);
+        DrawLane();
     }
 }

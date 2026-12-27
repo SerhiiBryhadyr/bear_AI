@@ -738,6 +738,11 @@ public partial class BearFaceOffState : BearStateBehaviour    // part 2 - BearFa
 
         UpdateTurnedAway(act);
 
+        // 10 p. 3 (26.12, D-133): Good, he walks off or runs - the window, then the hunt
+        // or the old way (BearFaceOffState.HuntWindow.cs). Use Hunt off - as before.
+        if (UpdateHuntWindow(act, player, distance))
+            return;
+
         // 07 p. 2 (29.11 night): Good, first meeting - its own steps, decided
         // before the threat display (29.11: the branch waited for the
         // animations, he got from 16 to 29 m).

@@ -53,6 +53,7 @@ public class ForestAmbience : MonoBehaviour
     private float fadeT = 1f;                               // 0..1, 1 = the fade is over
 
     private readonly List<AudioSource> shotSources = new List<AudioSource>();
+    private float nextBedCheck;
     private float nextShot;
     private int lastShot = -1;
 
@@ -94,6 +95,8 @@ public class ForestAmbience : MonoBehaviour
         if (beds == null || beds.Length == 0)
             return;
 
+        KeepBedPlaying();
+
         if (fadeT < 1f)
         {
             fadeT = Mathf.Min(1f, fadeT + Time.deltaTime / Mathf.Max(0.1f, bedFade));
@@ -119,6 +122,28 @@ public class ForestAmbience : MonoBehaviour
         bedB.Play();
         fadeT = 0f;
         nextBedSwitch = Time.time + Random.Range(bedSwitchTime.x, bedSwitchTime.y);
+    }
+
+    // 27.12: headphones on / off -> Unity resets the sound system and every
+    // looped source stops; the bed was silent until the next crossfade
+    // (1-2 min). Once a second: stopped -> start it again.
+    private void KeepBedPlaying()
+    {
+        if (Time.time < nextBedCheck)
+            return;
+        nextBedCheck = Time.time + 1f;
+
+        Restart(bedA);
+        if (fadeT < 1f)
+            Restart(bedB);
+    }
+
+    private static void Restart(AudioSource bed)
+    {
+        if (bed == null || bed.clip == null || bed.isPlaying)
+            return;
+        bed.Play();
+        Debug.Log("[Forest] the background had stopped (sound device changed?) - started again: " + bed.clip.name);
     }
 
     // ---------------------------------------------------------------

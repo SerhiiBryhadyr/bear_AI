@@ -1063,6 +1063,13 @@ MonoBehaviour:
   searchSpeed: 3
   searchLookTime: 1
   searchMaxTime: 30
+  useHunt: 1
+  testHuntAlways: 0
+  huntIfWalked: 0.3
+  huntIfRan: 0.5
+  decideTime: 1.5
+  windowMaxSpeed: 9.5
+  windowLostAfter: 0.5
   comeOutOfBush: 1
   comeOutKeep: 8
   comeOutMax: 7
@@ -1451,6 +1458,56 @@ MonoBehaviour:
   - 0.25
   - 0.35
   - 0.5
+--- !u!114 &694889880
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 694889739}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 900ba58c005be41efaa108361e4f441a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  runSpeed: 9.5
+  sprintSpeed: 13
+  trotSpeed: 6
+  sprintOnAt: 8
+  sprintOffAt: 4
+  huntAcceleration: 16
+  sideDistance: {x: 15, y: 23}
+  behindDistance: {x: 14, y: 18}
+  crossBehind: 14
+  arcStep: 45
+  sideTime: {x: 4, y: 9}
+  behindTime: {x: 2, y: 4}
+  standingTimeScale: 0.4
+  crossChance: 0.55
+  behindChance: 0.25
+  quietChance: 0.6
+  hearingBoost: 2
+  loseTime: 7
+  oldCourseTime: 2
+  blindRadius: {x: 5, y: 12}
+  blindSpeed: 6
+  contactDistance: 1
+  walkToShow: 1.5
+  noBurstTime: 40
+  slipAwayTime: 8
+  maxHuntTime: 120
+  brushClips:
+  - {fileID: 8300000, guid: aec806cb153ec4133922b1a106d16264, type: 3}
+  - {fileID: 8300000, guid: 106f575fb7eae48f28eb7f4307da012a, type: 3}
+  - {fileID: 8300000, guid: 2ab75287dc1c94e7b8996f4a176027bc, type: 3}
+  - {fileID: 8300000, guid: ccd7be722d7de4024b54e251dc3faac4, type: 3}
+  brushVolume: 1
+  brushPitch: {x: 0.7, y: 0.85}
+  brushEvery: {x: 0.8, y: 1.4}
+  growlEvery: {x: 3, y: 6}
+  soundDistance: 60
+  nearDistance: 8
+  logTick: 1
 --- !u!1 &728657698
 GameObject:
   m_ObjectHideFlags: 0
@@ -2549,6 +2606,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 8204197503717511267, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       insertIndex: -1
       addedObject: {fileID: 694889879}
+    - targetCorrespondingSourceObject: {fileID: 8204197503717511267, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 694889880}
   m_SourcePrefab: {fileID: 100100000, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
 --- !u!4 &1863984813222322939 stripped
 Transform:

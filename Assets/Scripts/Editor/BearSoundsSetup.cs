@@ -66,6 +66,12 @@ public static class BearSoundsSetup
             close.warningClip = C("Bear_Roar_02");
         }
 
+        // The hunt (26.12, 10_Bear_Hunt): bushes under a running bear. Adds the
+        // component too; BearPatience (D-130) - so its settings are kept in the scene.
+        BearHuntState hunt = Get<BearHuntState>(bear);
+        hunt.brushClips = ByPrefix("Bear_BushBrush_");
+        Get<BearPatience>(bear);
+
         // Breathing, sniffing, panting (D-34). Single breaths - every file
         // with the prefix, so new variants are picked up by running it again.
         BearPresenceSounds presence = Get<BearPresenceSounds>(bear);

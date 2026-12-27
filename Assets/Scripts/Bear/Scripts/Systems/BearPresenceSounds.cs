@@ -110,6 +110,7 @@ public class BearPresenceSounds : MonoBehaviour
     private float afterRoarAt = -1f;
     private float lastAfterRoar = -999f;
     private BearRearPursuitState rearPursuit;               // 5.12: hidden until its warning roar
+    private BearHuntState hunt;                             // 26.12 (10_Bear_Hunt)
     private bool closeRange;                                // 5.12: the sources now use the hidden range
 
     private void Start()
@@ -119,6 +120,7 @@ public class BearPresenceSounds : MonoBehaviour
         voice = BearVoice.On(gameObject);
         display = GetComponent<BearThreatDisplay>();
         rearPursuit = GetComponent<BearRearPursuitState>();
+        hunt = GetComponent<BearHuntState>();
         loopSource = MakeSource(true);
         breathSource = MakeSource(false);
         shotSource = MakeSource(false);
@@ -160,8 +162,9 @@ public class BearPresenceSounds : MonoBehaviour
         loopSource.volume = shotSource.isPlaying ? 0f : volume * (hidden ? stalkVolume : 1f);
         bool threat = state == BearState.FaceOff || state == BearState.CloseEncounter;
         bool running = runBreaths != null && runBreaths.Length > 0 &&
-                       (state == BearState.Chase || (threat && movement != null && movement.CurrentSpeed > runSpeed));
-        UpdateBreathing(hidden, threat, running);
+                       (state == BearState.Chase || state == BearState.Hunt || (threat && movement != null && movement.CurrentSpeed > runSpeed));
+        if (state != BearState.Hunt || hunt == null || !hunt.Quiet)     // 26.12: the hunt goes quiet now and then (10 p. 5.1)
+            UpdateBreathing(hidden, threat, running);
 
         // After a roar - the breath.
         if (afterRoarAt > 0f && Time.time >= afterRoarAt)

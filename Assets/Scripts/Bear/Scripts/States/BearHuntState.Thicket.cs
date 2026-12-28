@@ -8,7 +8,7 @@ using UnityEngine;
 //   - he comes within thicketFaceOff of its body  -> face-off, a new meeting;
 //   - he saw it and walks at it                   -> face-off at once;
 //   - he stands thicketImpatience s               -> face-off (07 p. 1d);
-//   - no sight and no sound for thicketLost s     -> stalking (it searches).
+//   - no sight and no sound for lostInThicket s   -> stalking (it searches).
 // Hold In Thicket off -> as on 26.12: stalking at once.
 // =====================================================================
 public partial class BearHuntState
@@ -20,8 +20,8 @@ public partial class BearHuntState
     public float thicketFaceOff = 8f;
     [Tooltip("He stands this long (s) -> face-off.")]
     public float thicketImpatience = 12f;
-    [Tooltip("No sight and no sound this long (s) -> stalking.")]
-    public float thicketLost = 10f;
+    [Tooltip("No sight and no sound this long (s) -> stalking (28.12; was 10: he got 60 m away meanwhile, and the stalking had to run after him in the open).")]
+    public float lostInThicket = 3f;
 
     private bool holding;
     private float holdSince;
@@ -37,7 +37,7 @@ public partial class BearHuntState
         holdNoticed = Knowledge.NoticedCount;
         Vector2 far = faceOff != null ? faceOff.farPhaseDistance : new Vector2(35f, 40f);
         holdLimit = Random.Range(far.x, far.y);
-        Knowledge.SetLoseContactTime(thicketLost + 5f);
+        Knowledge.SetLoseContactTime(lostInThicket + 5f);
         Movement.Stop();
         Log("IN THE THICKET, " + FlatDistance(transform.position, player).ToString("F0") + " m from him: stands and waits till he is " +
             holdLimit.ToString("F0") + " m away");
@@ -66,8 +66,8 @@ public partial class BearHuntState
             HoldToFaceOff(distance, "he stands " + holdStands.ToString("F0") + " s - it is impatient");
         else if (distance >= holdLimit)
             HoldToStalk("he is " + distance.ToString("F0") + " m away");
-        else if (Knowledge.TimeSinceContact >= thicketLost)
-            HoldToStalk("no sight and no sound for " + thicketLost.ToString("F0") + " s");
+        else if (Knowledge.TimeSinceContact >= lostInThicket)
+            HoldToStalk("no sight and no sound for " + lostInThicket.ToString("F0") + " s");
     }
 
     private void HoldToFaceOff(float distance, string why)

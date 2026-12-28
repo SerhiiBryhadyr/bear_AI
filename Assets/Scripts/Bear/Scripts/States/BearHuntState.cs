@@ -11,6 +11,8 @@ using UnityEngine.AI;
 //      noisy; goes quiet and comes out on the other side. It PHYSICALLY
 //      crosses his path behind his back, never closer than crossBehind.
 //      Not a pendulum: it may stay on one side or drop behind and growl.
+//   28.12 (D-143): instead of the bursts - THE GAZE (BearHuntState.Gaze.cs): not looked at, it grows
+//      bolder and charges; his look turns it away. The end (below) is the same.
 //   3. He slows down to a walk (or stops) -> the SHOW: the bursts of part 2,
 //      between them it runs around him. After noBurstTime without one, or
 //      after the last dodge, it falls silent, slips into the nearest thicket
@@ -23,12 +25,12 @@ using UnityEngine.AI;
 // around him. Angle 0 = right behind him, +90 = his left, -90 = his right.
 // Every slot is an angle and a radius; the bear goes to it ALONG the
 // circle through 0, so it always passes behind him. Two paces only, as
-// the clips allow: run 9.5 and sprint 13 m/s; next to a walking player -
+// the clips allow: run 9.5 and sprint 11 m/s; next to a walking player -
 // a trot.
 //
 // Honest: where he is - only from BearKnowledge (sight, sound, a guess).
 // =====================================================================
-public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.cs, part 3 - .Thicket.cs (27.12)
+public partial class BearHuntState : BearStateBehaviour     // .Bursts.cs, .Thicket.cs (27.12), .Gaze.cs (28.12)
 {
     public override BearState Id => BearState.Hunt;
 
@@ -37,17 +39,29 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
     [Header("Speed (p. 8)")]
     [Tooltip("The usual run (m/s) - as in a chase.")]
     public float runSpeed = 9.5f;
-    [Tooltip("The sprint (m/s): when it is far from where it wants to be - crossing, overtaking. The top speed of a real brown bear.")]
-    public float sprintSpeed = 13f;
+    [Tooltip("The sprint (m/s): when it is far from where it wants to be. 28.12 (test, D-149): 11, was 13 - flashed past in the open, not real.")]
+    public float topSpeed = 11f;
     [Tooltip("Next to a walking player (m/s).")]
     public float trotSpeed = 6f;
-    [Tooltip("Farther than this (m) from its place on the circle -> sprint...")]
-    public float sprintOnAt = 8f;
+    [Tooltip("Farther than this (m) from the place it runs to -> sprint (28.12; was 8)...")]
+    public float sprintFrom = 15f;
     [Tooltip("...closer than this (m) -> back to the run.")]
-    public float sprintOffAt = 4f;
+    public float sprintUntil = 6f;
+    [Tooltip("How fast it picks up speed (m/s2; 28.12, D-142): 5 -> 13 m/s in ~2.6 s, as a heavy body does. Only the start is slower - it turns and brakes as before. 0 - as on 27.12 (0 -> 13 m/s in 0.8 s: 'floats over the ground').")]
+    public float speedUp = 5f;
+    [Tooltip("Hunt only: how fast the body turns (deg/s; elsewhere the agent's own).")]
+    public float turnRate = 200f;
+    [Tooltip("How fast it slows down (m/s2): not at once.")]
+    public float slowDown = 9f;
+    [Tooltip("Before a turn it slows down: a turn of 100 deg and more - to this speed (m/s), up to 20 deg - not at all. 0 - off.")]
+    public float sharpTurnSpeed = 5f;
+    [Tooltip("At a full run the head turns at most this far (deg)...")]
+    public float runHeadTurn = 50f;
+    [Tooltip("...and this many times slower than standing (test 28.12: it turned its head at top speed as if it stood).")]
+    public float runHeadSlower = 2f;
 
-    [Tooltip("Hunt only: how hard it speeds up and brakes (m/s2; elsewhere the agent's own 8). Test 27.12: with 8 it overshot its place and stood.")]
-    public float huntAcceleration = 16f;
+    [Tooltip("Hunt only: its grip - how sharp it turns and brakes at most (m/s2, 28.12; was 16 - turned on the spot at full speed). 11 at 11 m/s = a circle of 11 m.")]
+    public float turnGrip = 11f;
 
     [Header("The circle around him (p. 5.1)")]
     [Tooltip("On his side: this far (m, between). In this range it picks the place with the most bushes.")]
@@ -99,6 +113,10 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
     [Tooltip("Pushing through bushes (Bear_BushBrush_*). Tools -> Bear -> Assign Sounds.")]
     public AudioClip[] brushClips;
     [Range(0f, 1f)] public float brushVolume = 1f;
+    [Tooltip("The roar of the break-out (Bear_HuntRoar_*, 28.12). Empty - the attack roars of BearThreatDisplay.")]
+    public AudioClip[] startRoars;
+    [Tooltip("Hoarse breathy growls while it runs around him (Bear_HuntGrowl_*, 28.12), mixed with the usual ones. Empty - only the usual ones.")]
+    public AudioClip[] runGrowls;
     [Tooltip("Lower = a heavier body.")]
     public Vector2 brushPitch = new Vector2(0.7f, 0.85f);
     [Tooltip("While it runs through bushes: one sound every this many seconds (s, random).")]
@@ -119,6 +137,9 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
 
     private NavMeshAgent agent;
     private float normalAcceleration;
+    private float normalTurn;
+    private BearHeadLook headLook;
+    private BearTurnLean lean;
     private BearVision vision;
     private BearHearing hearing;
     private BearBodyPoints bodyPoints;
@@ -146,6 +167,8 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
     private float slotSince;
     private bool quiet;
     private bool sprinting;
+    private float rampSpeed;            // the speed it has picked up so far (Pace)
+    private float rampAt;
     private Vector3 goal;
     private float repathAt;
     private float radiusAt;
@@ -208,7 +231,15 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         sprinting = false;
         quiet = false;
         repathAt = 0f;
+        rampSpeed = Movement.CurrentSpeed;
+        rampAt = Time.time;
+        headLook = GetComponent<BearHeadLook>();
+        lean = GetComponent<BearTurnLean>();
+        if (lean == null)
+            lean = gameObject.AddComponent<BearTurnLean>();
+        lean.Active = true;
         StartBursts();
+        StartGaze();
         tickAt = Time.time + 2f;
         voice = BearVoice.On(gameObject);
         display = GetComponent<BearThreatDisplay>();
@@ -221,7 +252,9 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         if (agent != null)
         {
             normalAcceleration = agent.acceleration;
-            agent.acceleration = huntAcceleration;
+            agent.acceleration = turnGrip;
+            normalTurn = agent.angularSpeed;
+            agent.angularSpeed = turnRate;
         }
 
         Vector3 player = Knowledge.EstimatePlayerPosition(3f);
@@ -248,10 +281,22 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         if (hearing != null)
             hearing.ResetRangeMultiplier();
         if (agent != null)
+        {
             agent.acceleration = normalAcceleration;
+            agent.angularSpeed = normalTurn;
+        }
         if (vision != null)
             vision.ClearLookTarget();
         Movement.SetSpeedMultiplier(1f);
+        StopStrike();
+        RestorePaws();
+        if (lean != null)
+            lean.Active = false;
+        if (headLook != null)
+        {
+            headLook.MostTurn = 180f;
+            headLook.Slower = 1f;
+        }
         if (faceOff != null)
             faceOff.MeetingEndedNow();
     }
@@ -265,8 +310,10 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
             return;
 
         ReadHim();                                          // 27.12 (Bursts)
+        KeepPaws();
+        RunLook();
 
-        if (BodyDistance() <= contactDistance && !(useBursts && Committed))
+        if (BodyDistance() <= contactDistance && !(useBursts && Committed) && strike != Strike.Veer && strike != Strike.Charge)   // the charge has its own hit
         {
             End("CONTACT -> attack");
             if (chase != null)
@@ -299,10 +346,10 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
 
         ReadHeading();
         ReadPace();
-        if (!Bursting && CheckEnd(player))
+        if (!Bursting && !Striking && CheckEnd(player))
             return;
 
-        if (UpdateBursts(player))                           // 27.12 (Bursts)
+        if (useGaze ? UpdateGaze(player) : UpdateBursts(player))   // 28.12 (Gaze) / 27.12 (Bursts)
         {
             if (!ended && !leaving)
             {
@@ -341,7 +388,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         }
 
         brokeOut = true;
-        AudioClip roar = NextRoar(display != null ? display.attackRoarClips : null) ?? Pick(display != null ? display.roarClips : null);
+        AudioClip roar = NextRoar(startRoars != null && startRoars.Length > 0 ? startRoars : display != null ? display.attackRoarClips : null) ?? Pick(display != null ? display.roarClips : null);
         voice.Play(roar, 1f);
         brokeOutNow = true;
         PlayBrush();
@@ -385,7 +432,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         {
             show = true;
             noBurstSince = Time.time;
-            Log("SHOW" + (useBursts ? "" : " would start (Use Bursts is off)") + ": he slowed down " + (Time.time - startedAt).ToString("F0") + " s after the start");
+            Log("SHOW" + (useGaze || useBursts ? "" : " would start (Use Bursts is off)") + ": he slowed down " + (Time.time - startedAt).ToString("F0") + " s after the start");
         }
     }
 
@@ -395,7 +442,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         if (!tooLong && !(show && Time.time - noBurstSince >= noBurstTime))
             return false;
 
-        StartSlipAway(player, tooLong ? "too long (" + maxHuntTime.ToString("F0") + " s)" : noBurstTime.ToString("F0") + " s without a burst");
+        StartSlipAway(player, tooLong ? "too long (" + maxHuntTime.ToString("F0") + " s)" : noBurstTime.ToString("F0") + " s without a " + (useGaze ? "charge" : "burst"));
         return true;
     }
 
@@ -432,8 +479,20 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
 
     private void SlipAway(Vector3 player)
     {
-        Movement.SetSpeed(runSpeed);
-        GoTo(leavePoint);
+        if (FollowsItAway(player))                          // 28.12 (Gaze, D-146)
+            return;
+        Pace(runSpeed);
+        // 28.12: it is often ahead of him now - round him, not through him.
+        Vector3 to = leavePoint;
+        if (TooNear(transform.position, leavePoint, player))
+        {
+            Vector3 way = Flat(leavePoint - transform.position).normalized;
+            Vector3 across = Vector3.Cross(Vector3.up, way);
+            if (Vector3.Dot(across, transform.position - player) < 0f)
+                across = -across;
+            to = player + across * 16f + way * 4f;
+        }
+        GoTo(to);
 
         bool there = FlatDistance(transform.position, leavePoint) <= 2f || Movement.HasReachedDestination();
         if (!there && Time.time < leaveUntil)
@@ -517,7 +576,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
             repathAt = 0f;
         }
         sprinting = false;
-        Movement.SetSpeed(blindSpeed);
+        Pace(blindSpeed);
         GoTo(blindPoint);
     }
 
@@ -582,7 +641,9 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         float left = FlatDistance(transform.position, point);
         point += velocity * Mathf.Clamp(left / runSpeed, 0.6f, 1.5f);
 
-        SetPace(FlatDistance(transform.position, point), velocity.magnitude < 5f);
+        // 28.12: how far to its PLACE, along the circle - not to the next piece of the arc.
+        float toPlace = Mathf.Abs(Mathf.DeltaAngle(angle, target)) * Mathf.Deg2Rad * slotRadius + Mathf.Abs(FlatDistance(player, transform.position) - slotRadius);
+        SetPace(toPlace, velocity.magnitude < 5f);
         GoTo(point);
     }
 
@@ -599,7 +660,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         // How far it is ahead of its place along his course (m).
         float ahead = Vector3.Dot(Flat(transform.position - player), heading) - Mathf.Cos((180f - target) * Mathf.Deg2Rad) * slotRadius;
         float speed = velocity.magnitude - Mathf.Clamp(ahead * 0.4f, -2f, 2f);
-        Movement.SetSpeed(Mathf.Clamp(speed, 2f, runSpeed));
+        Pace(Mathf.Clamp(speed, 2f, runSpeed));
 
         // Well ahead, so the agent does not brake before the point; a little in or out to keep the distance.
         Vector3 outward = Flat(transform.position - player).normalized;
@@ -650,6 +711,8 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         radiusAt = Time.time + 3f;
         if (slot == Slot.Behind)
             return Random.Range(behindDistance.x, behindDistance.y);
+        if (useGaze && unlooked >= closerAfter)
+            return Random.Range(closerDistance.x, closerDistance.y);
 
         Vector3 direction = Quaternion.Euler(0f, SlotAngle(), 0f) * -heading;
         float best = (sideDistance.x + sideDistance.y) * 0.5f;
@@ -661,6 +724,8 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
             if (!NavMesh.SamplePosition(point, out NavMeshHit hit, 3f, NavMesh.AllAreas))
                 continue;
             float score = Mathf.Min(BushesAt(hit.position, 5f), 6) - 0.15f * i + Random.Range(0f, 0.5f);
+            if (useGaze)                                    // 28.12: where he sees least of it
+                score += 5f * (1f - SeenFrom(OnMesh(player), hit.position + Vector3.up * 1.1f));
             if (score <= bestScore)
                 continue;
             bestScore = score;
@@ -684,12 +749,63 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
     // a walking man. The gap on / off keeps it from flickering.
     private void SetPace(float left, bool slowPlayer)
     {
-        if (sprinting && left < sprintOffAt)
+        if (sprinting && left < sprintUntil)
             sprinting = false;
-        else if (!sprinting && left > sprintOnAt)
+        else if (!sprinting && left > sprintFrom)
             sprinting = true;
 
-        Movement.SetSpeed(sprinting ? sprintSpeed : slowPlayer ? trotSpeed : runSpeed);
+        Pace(sprinting ? topSpeed : slowPlayer ? trotSpeed : runSpeed);
+    }
+
+    // ---------------------------------------------------------------
+    // 28.12 (D-142): a heavy body picks up speed little by little. Only the
+    // SPEED it asks for grows by speedUp m/s every second. The agent's own
+    // Acceleration stays high: it also turns the bear - with 5 it would need
+    // a circle of ~34 m at 13 m/s and fly off its place around him.
+    // 28.12 (D-149): slower - little by little too, and before a sharp turn.
+    // ---------------------------------------------------------------
+    private void Pace(float wanted)
+    {
+        float dt = Mathf.Clamp(Time.time - rampAt, 0f, 0.1f);
+        rampAt = Time.time;
+        if (speedUp <= 0f)
+            rampSpeed = wanted;
+        else
+        {
+            wanted = Mathf.Min(wanted, TurnSpeed());
+            rampSpeed = Mathf.MoveTowards(rampSpeed, wanted, (wanted > rampSpeed ? speedUp : slowDown) * dt);
+        }
+        // It stood or was held up: starts again from its real speed.
+        if (speedUp > 0f)
+            rampSpeed = Mathf.Min(rampSpeed, Movement.CurrentSpeed + 1f);
+        Movement.SetSpeed(rampSpeed);
+    }
+
+    // How fast it may go into the turn that comes now.
+    private float TurnSpeed()
+    {
+        if (sharpTurnSpeed <= 0f || agent == null || !agent.hasPath)
+            return 99f;
+        Vector3 velocity = Flat(agent.velocity);
+        Vector3 to = Flat(agent.steeringTarget - transform.position);
+        if (to.magnitude < 0.5f)
+            return 99f;
+        // From a stand (28.12: it spun round and was off): turns on the spot in
+        // slow steps first, then runs.
+        if (velocity.magnitude < 3f)
+            return Vector3.Angle(transform.forward, to) > 50f ? 1.2f : 99f;
+        float angle = Vector3.Angle(velocity, to);
+        return angle <= 20f ? 99f : Mathf.Lerp(topSpeed, sharpTurnSpeed, Mathf.InverseLerp(20f, 100f, angle));
+    }
+
+    // At a run the head is steadier; the body leans into the turns.
+    private void RunLook()
+    {
+        if (headLook == null)
+            return;
+        float k = Mathf.InverseLerp(5f, runSpeed, Movement.CurrentSpeed);
+        headLook.MostTurn = Mathf.Lerp(90f, runHeadTurn, k);
+        headLook.Slower = Mathf.Lerp(1f, runHeadSlower, k);
     }
 
     private void GoTo(Vector3 point)
@@ -723,9 +839,8 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
     private void Growl()
     {
         nextGrowl = Time.time + Random.Range(growlEvery.x, growlEvery.y);
-        AudioClip clip = Pick(display != null ? display.growlClips : null);
-        PlayAt(clip, 1f, 1f);
-
+        bool hoarse = runGrowls != null && runGrowls.Length > 0 && Random.value < 0.6f;
+        PlayAt(Pick(hoarse ? runGrowls : display != null ? display.growlClips : null), 1f, 1f);
     }
 
     private void PlayBrush()
@@ -733,7 +848,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
         nextBrush = Time.time + Random.Range(brushEvery.x, brushEvery.y);
 
         // Louder the faster it runs and the thicker the bushes (p. 5.4).
-        float bySpeed = Mathf.Lerp(0.5f, 1f, Movement.CurrentSpeed / sprintSpeed);
+        float bySpeed = Mathf.Lerp(0.5f, 1f, Movement.CurrentSpeed / topSpeed);
         float byBushes = Mathf.Lerp(0.6f, 1f, BushesAt(transform.position + Vector3.up, 1.5f) / 3f);
         PlayAt(Pick(brushClips), brushVolume * (brokeOutNow ? 1f : bySpeed * byBushes), Random.Range(brushPitch.x, brushPitch.y));
     }
@@ -814,7 +929,7 @@ public partial class BearHuntState : BearStateBehaviour     // part 2 - .Bursts.
                   " | " + FlatDistance(player, transform.position).ToString("F0") + " m, angle " + AngleNow(player).ToString("F0") +
                   " | bear " + Movement.CurrentSpeed.ToString("F1") + " m/s" + (sprinting ? " SPRINT" : "") + ", he " + Flat(Knowledge.LastKnownVelocity).magnitude.ToString("F1") +
                   " m/s | he sees it " + (playerSight != null ? Mathf.RoundToInt(playerSight.VisibleShare * 100f) + "%" : "?") +
-                  " | contact " + Knowledge.TimeSinceContact.ToString("F1") + " s ago" + (show ? " | show" : "") + (Bursting ? " | burst " + burst : "") + (holding ? " | in the thicket" : ""));
+                  " | contact " + Knowledge.TimeSinceContact.ToString("F1") + " s ago" + (show ? " | show" : "") + (Bursting ? " | burst " + burst : "") + (Striking ? " | " + strike : useGaze ? " | not looked at " + unlooked.ToString("F0") + " s" : "") + (holding ? " | in the thicket" : ""));
     }
 
     private void Log(string text)

@@ -29,6 +29,7 @@ public class BearPathReader
 
     public float Straightness { get; private set; } = 1f;
     public Vector3 Direction { get; private set; }      // general direction of the last seconds (zero = he stood)
+    public float Pace { get; private set; }             // m/s, average of the last ~3 s (28.12)
     public bool Readable => Direction.sqrMagnitude > 0.01f && Straightness >= MinReadable;
     public int Turns { get; private set; }
 
@@ -41,6 +42,7 @@ public class BearPathReader
         Straightness = 1f;
         Direction = Vector3.zero;
         Turns = 0;
+        Pace = 0f;
     }
 
     // Every frame while the bear sees him.
@@ -78,6 +80,8 @@ public class BearPathReader
         for (int i = 1; i < samples.Count; i++)
             path += Vector3.Distance(samples[i - 1].point, samples[i].point);
         Vector3 net = samples[samples.Count - 1].point - samples[0].point;
+        float time = samples[samples.Count - 1].time - samples[0].time;
+        Pace = time > 0.2f ? path / time : velocity.magnitude;
         if (path < 1.5f)
         {
             Direction = Vector3.zero;                       // he stands

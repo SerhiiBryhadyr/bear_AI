@@ -7,20 +7,26 @@ using UnityEngine.AI;
 // (D-133, D-140, D-141). "partial" = the same class in several files.
 // Use Bursts off -> exactly part 1 (it only runs around him).
 //
-// 27.12, second version (D-141). The first test: two bursts from 16 m at
-// his side, he saw 0% of the bear - no idea what hit him. So now:
+// 27.12, second version (D-141): seen, not out of nowhere. 28.12, third
+// (D-142): the test showed it at ~80 deg from his course, he saw 0% of it,
+// then it ran up from behind. So now: before his EYES and in TIME.
 //
 // ONE BURST
-//   Going    - every second the bear looks where he will be in 3-7 s and
-//              seeks a LANE there: a way of 24-30 m on which he sees it all
-//              the time. It runs to the far end of the lane;
-//   Waiting  - stands there till he comes to the open place;
+//   Going    - every second the bear works out where he will BE by the time
+//              it gets there (his direction and his pace, 5-9 s ahead) and
+//              seeks a LANE: 30-35 m from THAT place, at most viewAngle from
+//              the way he looks, seen all along. He speeds up or turns on
+//              the way -> it works it out again, or gives up;
+//   Waiting  - stands there till he comes and looks its way; it is beside
+//              or behind him already -> no burst;
 //   Showing  - it APPEARS: from this moment he may dodge. One of three:
 //              Dash  - a low start and runs at him;
 //              Leap  - leaps out with its paws up, on the run;
-//              Slam  - runs out, stops, slams the ground, then charges;
+//              Slam  - runs out, stops, slams the ground, then charges
+//                      (30+ m and nearly head-on: it takes ~4 s);
 //   Charge   - runs at him; ~1 s before the hit - a leap and a growl;
 //   Passing / Looking - flew past, brakes, looks 1-2 s; a new pause.
+// He stands (p. 6) and does not look at it -> it runs round before his eyes.
 // Dense forest, no lane -> no burst: the bushes are the safe zone.
 //
 // THE DODGE (D-140): he runs (W+Shift), both:
@@ -52,21 +58,25 @@ public partial class BearHuntState
     [Tooltip("Bursts out only when he has walked (not run) at least this long (s).")]
     public float walkBefore = 4f;
 
-    [Header("The lane (D-141, 27.12)")]
-    [Tooltip("Looks where he will be in this many seconds (between).")]
-    public Vector2 lookAheadTime = new Vector2(3f, 7f);
-    [Tooltip("He gets about this long (s) from the moment it appears to the hit: the length of the lane comes from it (24-30 m).")]
-    public float reactTime = 2f;
+    [Header("The lane (D-141, 27.12; D-142, 28.12)")]
+    [Tooltip("Works out where he will be in this many seconds (between).")]
+    public Vector2 aheadTime = new Vector2(5f, 9f);
+    [Tooltip("It appears this far (m, between) from the place where he will be then.")]
+    public Vector2 laneLength = new Vector2(30f, 35f);
+    [Tooltip("At most this far (deg) from the way he looks: he sees it at once.")]
+    public float viewAngle = 40f;
     [Tooltip("At least this much of the bear is seen all along the lane (0-1).")]
     [Range(0f, 1f)] public float laneSeen = 0.6f;
-    [Tooltip("In the forest: at most this far off his course (deg)...")]
-    public float forestAngle = 45f;
-    [Tooltip("...in the open: at most this.")]
-    public float openAngle = 75f;
-    [Tooltip("Waits there at most this long (s).")]
+    [Tooltip("Waits there at most this long (s) after he should have come.")]
     public float laneWait = 4f;
-    [Tooltip("Closer to him than this (m) it does not start.")]
-    public float laneMin = 16f;
+    [Tooltip("Closer to him than this (m) it does not start: no time to react.")]
+    public float showMin = 22f;
+    [Tooltip("Slam: only from this far (m)...")]
+    public float slamFrom = 30f;
+    [Tooltip("...and at most this far off his course (deg).")]
+    public float slamAngle = 25f;
+    [Tooltip("The leap clip is made for about this speed (m/s): its paws go faster or slower with the bear.")]
+    public float leapClipSpeed = 7f;
 
     [Header("The bull")]
     [Tooltip("The leap and the growl come this long (s) before the hit.")]
@@ -128,6 +138,8 @@ public partial class BearHuntState
     // The lane.
     private struct Lane { public Vector3 start, end; public float angle, length, seen, hidden, score; public bool open; }
     private Lane lane;                      // start - the bear, end - he
+    private bool laneStands;                // he stands: it came round before his eyes (p. 6)
+    private float waitFor;
     private float lookAgainAt;
     private float lastAngle = float.NaN;    // signed, of the last burst (NaN = none)
     private bool viaSide;                   // first round his side, then to the start
@@ -141,7 +153,11 @@ public partial class BearHuntState
     private bool straight;                  // no lane was looked for: he stood
     private float chargeFrom;               // m
     private bool signalled;                 // it has appeared: he may dodge
-    private bool leapt;
+    private bool leapt;                     // the last leap before the hit
+    private bool leapShown;                 // the leap it appears with
+    private bool leapPlaying;
+    private float normalActionSpeed = 1f;
+    private float passedFor;
     private Vector3 courseBefore;           // his course before that (zero = he stood)
     private Vector3 bearing;                // him -> the bear then
     private bool fixedLine;
@@ -180,6 +196,8 @@ public partial class BearHuntState
         fixedLine = false;
         signalled = false;
         slamming = false;
+        laneStands = false;
+        leapPlaying = false;
         noPlaceLogAt = 0f;
         sawInARow = 0f;
         trueVelocity = Vector3.zero;
@@ -260,8 +278,8 @@ public partial class BearHuntState
         if (standsFor < standHit || Knowledge.TimeSinceContact > 0.5f || Time.time - lastDodgeAt < standAfterDodge)
             return false;
         float distance = FlatDistance(transform.position, player);
-        if (distance < 10f || LaneSeen(transform.position, player) < laneSeen)
-            return false;
+        if (distance < 10f || !InHisView(player) || LaneSeen(transform.position, player) < laneSeen)
+            return false;                                   // 28.12: he does not look its way - PlanBurst brings it round
 
         straight = true;
         lane = new Lane { start = transform.position, end = player, length = distance, seen = 1f };
@@ -282,6 +300,8 @@ public partial class BearHuntState
         Log("next burst in " + pausePlanned.ToString("F0") + " s" + (pauseSilent ? ", SILENT till then" : ""));
     }
 
+    private const float PlanLead = 6f;      // s before the burst it starts to run there
+
     private bool PlanBurst(Vector3 player)
     {
         if (!show)
@@ -291,12 +311,15 @@ public partial class BearHuntState
         if (pauseSilent)
             quiet = true;
 
-        // Some seconds earlier: it has to run there.
-        if (Time.time < burstAt - 3f || Time.time - ranLastAt < walkBefore - 3f || Knowledge.TimeSinceContact > 1.5f || Time.time < lookAgainAt)
+        // Some seconds earlier: it has to run there. He stands - no pause (p. 6).
+        bool stands = standsFor >= standHit && Time.time - lastDodgeAt >= standAfterDodge && Knowledge.PlayerLookDirection != Vector3.zero;
+        if (Time.time < lookAgainAt || Knowledge.TimeSinceContact > 1.5f)
+            return false;
+        if (!stands && (Time.time < burstAt - PlanLead || Time.time - ranLastAt < 1.5f))
             return false;
         lookAgainAt = Time.time + 1f;
 
-        if (!FindLane(player, out string why))
+        if (!FindLane(player, stands, out string why))
         {
             if (Time.time >= noPlaceLogAt)
             {
@@ -309,46 +332,50 @@ public partial class BearHuntState
         straight = false;
         quiet = true;                                       // silence before the burst
         SetBurst(Burst.Going);
-        Log(path.Describe() + "; LANE " + why);
+        Log((stands ? "he stands and does not look at it - runs round before his eyes" : path.Describe()) + "; LANE " + why);
         return true;
     }
 
     // ---------------------------------------------------------------
-    // Where will he be in 3-7 s, and from where can the bear run at him
-    // so that he sees it all the way? Rays from his eyes there - the same
-    // rules as the eyes of both (LineOfSight).
+    // Where will he BE when the bear gets there? His direction and his pace,
+    // 5-9 s ahead; the bear must be there before him. From where can it run
+    // at him so that he sees it all the way? Rays from his eyes there - the
+    // same rules as the eyes of both (LineOfSight).
     // ---------------------------------------------------------------
-    private bool FindLane(Vector3 player, out string why)
+    private bool FindLane(Vector3 player, bool stands, out string why)
     {
-        Vector3 course = path.Direction.sqrMagnitude > 0.01f ? path.Direction : heading;
-        float speed = Mathf.Clamp(Flat(Knowledge.LastKnownVelocity).magnitude, 2f, 4.5f);
+        Vector3 course = stands ? Knowledge.PlayerLookDirection : path.Direction.sqrMagnitude > 0.01f ? path.Direction : heading;
+        float speed = stands ? 0f : HisPace();
         float side = Vector3.SignedAngle(course, Flat(transform.position - player), Vector3.up) >= 0f ? 1f : -1f;
 
         bool found = false;
         int tried = 0, late = 0, dark = 0;
+        float bestNeed = 0f, bestTime = 0f;
         Lane best = new Lane { score = float.NegativeInfinity };
-        for (int t = 0; t < 4; t++)
+        int times = stands ? 1 : 5;
+        for (int t = 0; t < times; t++)
         {
-            float seconds = Mathf.Lerp(lookAheadTime.x, lookAheadTime.y, t / 3f);
+            float seconds = stands ? 0f : Mathf.Lerp(aheadTime.x, aheadTime.y, t / 4f);
             if (!NavMesh.SamplePosition(player + course * speed * seconds, out NavMeshHit there, 5f, NavMesh.AllAreas))
                 continue;
             bool open = Openness(there.position) >= 0.6f;
-            float widest = open ? openAngle : forestAngle;
 
             for (int i = 0; i < 7; i++)
             {
-                float angle = Mathf.Lerp(-widest, widest, i / 6f) + Random.Range(-6f, 6f);
+                float angle = Mathf.Clamp(Mathf.Lerp(-viewAngle, viewAngle, i / 6f) * 0.9f + Random.Range(-4f, 4f), -viewAngle, viewAngle);
                 if (!float.IsNaN(lastAngle) && Mathf.Abs(angle - lastAngle) < 15f)
                     continue;                               // not the same way twice in a row
                 Vector3 direction = Quaternion.Euler(0f, angle, 0f) * course;
-                float length = reactTime * (runSpeed + speed * Mathf.Cos(angle * Mathf.Deg2Rad)) + 3f;
-                if (!NavMesh.SamplePosition(there.position + direction * length, out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                if (!NavMesh.SamplePosition(there.position + direction * Random.Range(laneLength.x, laneLength.y), out NavMeshHit hit, 5f, NavMesh.AllAreas))
+                    continue;
+                float length = FlatDistance(hit.position, there.position);
+                if (length < laneLength.x - 4f)
                     continue;
                 tried++;
 
-                // In time? Round him, not past him.
+                // There before him? Round him, not past him.
                 float way = WayTo(player, hit.position, course, out bool round, out Vector3 via);
-                if (way / sprintSpeed + 1f > seconds + 1.5f)
+                if (!stands && TimeToRun(way) + 0.5f > seconds)
                 {
                     late++;
                     continue;
@@ -360,16 +387,25 @@ public partial class BearHuntState
                     continue;
                 }
                 float hidden = 1f - SeenFrom(there.position, hit.position + Vector3.up * 1.1f);
-                float score = seen + 0.6f * hidden + Random.Range(0f, 0.5f) - way * 0.008f;
-                if (Mathf.Abs(angle) > 45f)
-                    score -= 0.2f;                          // at the edge of what he sees
+                float score = seen + 0.6f * hidden + Random.Range(0f, 0.5f) - way * 0.008f - 0.2f * Mathf.Abs(angle) / viewAngle;
                 if (Mathf.Sign(angle) != side && !open && CrossesInSight(player, hit.position))
                     score -= 1f;                            // he would watch it cross his way
                 if (score <= best.score)
                     continue;
+
+                // The real way: round trees and rocks it is longer than a straight line.
+                float real = round ? RealWay(transform.position, via) + RealWay(via, hit.position) : RealWay(transform.position, hit.position);
+                float need = TimeToRun(real) + 0.5f;
+                if (float.IsInfinity(real) || (!stands && need > seconds))
+                {
+                    late++;
+                    continue;
+                }
                 found = true;
                 viaSide = round;
                 sidePoint = via;
+                bestNeed = need;
+                bestTime = seconds;
                 best = new Lane { start = hit.position, end = there.position, angle = angle, length = length, seen = seen, hidden = hidden, open = open, score = score };
             }
         }
@@ -378,14 +414,65 @@ public partial class BearHuntState
         {
             why = tried == 0 ? "no ground to run on ahead of him"
                 : dark >= late ? "DENSE - no open lane ahead of him (" + dark + " of " + tried + " hidden, " + late + " too far)"
-                : "cannot get ahead of him in time (" + late + " of " + tried + ", " + dark + " hidden)";
+                : "cannot get ahead of him in time (" + late + " of " + tried + ", " + dark + " hidden; he " + speed.ToString("F1") + " m/s)";
             return false;
         }
         lane = best;
+        laneStands = stands;
+        repathAt = 0f;
         why = lane.length.ToString("F0") + " m long, " + Mathf.Abs(lane.angle).ToString("F0") + " deg to his " + (lane.angle > 0f ? "right" : "left") +
               ", seen " + Mathf.RoundToInt(lane.seen * 100f) + "%, its start hidden " + Mathf.RoundToInt(lane.hidden * 100f) + "%" + (lane.open ? ", OPEN ground" : "") +
-              ", in " + (FlatDistance(player, lane.end) / speed).ToString("F0") + " s; the bear has " + FlatDistance(transform.position, lane.start).ToString("F0") + " m to go";
+              (stands ? "" : "; he goes " + speed.ToString("F1") + " m/s, will be " + FlatDistance(player, lane.end).ToString("F0") + " m further in " + bestTime.ToString("F0") + " s") +
+              "; the bear: " + FlatDistance(transform.position, lane.start).ToString("F0") + " m to go, " + bestNeed.ToString("F1") + " s";
         return true;
+    }
+
+    // How fast he goes, as the bear judges it: now and on average (~3 s).
+    private float HisPace()
+    {
+        float now = Flat(Knowledge.LastKnownVelocity).magnitude;
+        return Mathf.Clamp(path.Pace > 0.1f ? (now + path.Pace) * 0.5f : now, 1.5f, 8f);
+    }
+
+    // How long (s) the bear needs for this way: it picks up speed first (speedUp).
+    private float TimeToRun(float metres)
+    {
+        if (speedUp <= 0f)
+            return metres / topSpeed + 0.5f;
+        float from = Mathf.Min(Movement.CurrentSpeed, topSpeed);
+        float upTime = (topSpeed - from) / speedUp;
+        float upWay = (from + topSpeed) * 0.5f * upTime;
+        if (metres >= upWay)
+            return upTime + (metres - upWay) / topSpeed;
+        return (Mathf.Sqrt(from * from + 2f * speedUp * metres) - from) / speedUp;
+    }
+
+    private float RealWay(Vector3 from, Vector3 to)
+    {
+        if (realPath == null)
+            realPath = new NavMeshPath();
+        if (!NavMesh.CalculatePath(OnMesh(from), OnMesh(to), NavMesh.AllAreas, realPath) || realPath.status != NavMeshPathStatus.PathComplete)
+            return float.PositiveInfinity;
+        Vector3[] corners = realPath.corners;
+        float way = 0f;
+        for (int i = 1; i < corners.Length; i++)
+            way += FlatDistance(corners[i - 1], corners[i]);
+        return way;
+    }
+    private NavMeshPath realPath;
+
+    // Does he look its way now? The bear sees where his face is turned.
+    private bool InHisView(Vector3 player)
+    {
+        Vector3 look = Knowledge.PlayerLookDirection;
+        return Knowledge.IsSeeingPlayer && look != Vector3.zero && Vector3.Angle(look, Flat(transform.position - player)) <= viewAngle;
+    }
+
+    // He walks and the bear is beside or behind him: too late for a burst.
+    private bool HePassedIt(Vector3 player)
+    {
+        Vector3 velocity = Flat(Knowledge.LastKnownVelocity);
+        return velocity.magnitude > 0.5f && Vector3.Angle(velocity, Flat(transform.position - player)) > 75f;
     }
 
     // How well he sees the bear along the way from "start" to him: the worst
@@ -474,24 +561,46 @@ public partial class BearHuntState
         if (!viaSide && (left <= 2f || Movement.HasReachedDestination()))
         {
             Movement.Stop();
+            waitFor = laneWait + (laneStands ? 0f : Mathf.Min(6f, Mathf.Max(0f, FlatDistance(player, transform.position) - lane.length) / HisPace()));
             SetBurst(Burst.Waiting);
             return;
         }
 
-        // He goes another way: look for a new lane.
+        // Every second again: his way and his pace. By the time it is there he
+        // may be somewhere else - or almost at that very place.
         if (Time.time >= lookAgainAt)
         {
             lookAgainAt = Time.time + 1f;
-            if (Knowledge.TimeSinceContact < 1f && !StillComes(player) && !FindLane(player, out _))
+            string wrong = Knowledge.TimeSinceContact < 1f ? WrongLane(player) : null;
+            if (wrong != null)
             {
-                GiveUp("he went another way, no lane there", player);
-                return;
+                bool stands = standsFor >= standHit && Knowledge.PlayerLookDirection != Vector3.zero;
+                if (!FindLane(player, stands, out string why))
+                {
+                    GiveUp(wrong + ", no lane there", player);
+                    return;
+                }
+                Log(wrong + " -> a new LANE " + why);
             }
         }
-        if (InBurst > 9f)
-            GiveUp("did not get there in 9 s", player);
+        if (InBurst > 12f)
+            GiveUp("did not get there in 12 s", player);
         else if (Knowledge.TimeSinceContact > 4f)
             GiveUp("lost contact on the way", player);
+    }
+
+    // Is the lane still right for him? null = yes.
+    private string WrongLane(Vector3 player)
+    {
+        Vector3 velocity = Flat(Knowledge.LastKnownVelocity);
+        if (laneStands)
+            return velocity.magnitude > 1f ? "he goes on" : null;
+        if (!StillComes(player))
+            return "he went another way";
+        float left = viaSide ? FlatDistance(transform.position, sidePoint) + FlatDistance(sidePoint, lane.start) : FlatDistance(transform.position, lane.start);
+        Vector3 his = velocity.magnitude > 0.5f ? player + velocity.normalized * HisPace() * TimeToRun(left) : player;
+        float gap = FlatDistance(his, lane.start);
+        return gap < showMin ? "too late: he would be " + gap.ToString("F0") + " m from it (goes " + HisPace().ToString("F1") + " m/s)" : null;
     }
 
     // His course still leads to the open place (or he is there already).
@@ -507,14 +616,18 @@ public partial class BearHuntState
         Movement.FaceTowards(player, 240f);
         float distance = FlatDistance(transform.position, player);
 
-        if (distance < laneMin)
+        bool ready = laneStands ? Time.time - ranLastAt >= 0.5f : Time.time - ranLastAt >= walkBefore && Time.time >= burstAt;
+
+        if (distance < showMin && !laneStands)
             GiveUp("he is only " + distance.ToString("F0") + " m away - no time to react", player);
-        else if (InBurst > laneWait)
-            GiveUp("waited " + laneWait.ToString("F0") + " s - he did not come out", player);
-        else if (!StillComes(player))
+        else if (HePassedIt(player))
+            GiveUp("the bear is beside or behind him", player);
+        else if (InBurst > waitFor)
+            GiveUp("waited " + waitFor.ToString("F0") + " s - " + (InHisView(player) ? "he did not come out" : "he does not look its way"), player);
+        else if (!laneStands && !StillComes(player))
             GiveUp("he went another way", player);
-        else if (Time.time - ranLastAt >= walkBefore && Time.time >= burstAt && distance <= lane.length + 3f && LaneSeen(transform.position, player) >= laneSeen)
-            StartShowing(player, "the pause was " + pausePlanned.ToString("F0") + " s, " + Mathf.Abs(lane.angle).ToString("F0") + " deg to his " + (lane.angle > 0f ? "right" : "left"));
+        else if (ready && distance <= lane.length + 3f && InHisView(player) && LaneSeen(transform.position, player) >= laneSeen)
+            StartShowing(player, laneStands ? "he stands" : "the pause was " + pausePlanned.ToString("F0") + " s, " + Mathf.Abs(lane.angle).ToString("F0") + " deg to his " + (lane.angle > 0f ? "right" : "left"));
     }
 
     // Not now: back to the circle, tries again soon.
@@ -536,6 +649,8 @@ public partial class BearHuntState
         chargeFrom = FlatDistance(transform.position, player);
         signalled = true;
         leapt = false;
+        leapShown = false;
+        passedFor = 0f;
         fixedLine = false;
         byCover = false;
         byBlind = false;
@@ -554,8 +669,11 @@ public partial class BearHuntState
             courseBefore = Vector3.zero;
         bearing = Flat(transform.position - Knowledge.Player.position).normalized;
 
-        // One of three, not the same twice. The slam needs room: ~3 s on the spot.
-        int kinds = chargeFrom >= 24f && display != null ? 3 : 2;
+        // One of three, not the same twice. The slam needs room: ~4 s on the spot,
+        // he walks on ~15 m - only from afar and nearly head-on.
+        Vector3 ahead = courseBefore != Vector3.zero ? courseBefore : Knowledge.PlayerLookDirection;
+        bool slamFits = chargeFrom >= slamFrom && Vector3.Angle(ahead, bearing) <= slamAngle;
+        int kinds = slamFits && display != null ? 3 : 2;
         int pick = Random.Range(0, kinds);
         if (pick == lastShow)
             pick = (pick + 1) % kinds;
@@ -567,8 +685,8 @@ public partial class BearHuntState
         PlayBrush();
         brokeOutNow = false;
         PlayAt(Pick(display != null ? display.huffClips : null), 1f, 1f);
-        Play(showing == Show.Dash ? BearThreatAnimator.BurstStart : showing == Show.Leap ? BearThreatAnimator.BurstLeap : null);
-        Log("BURST #" + burstNo + " (" + showing + ") from " + chargeFrom.ToString("F0") + " m, he sees " + SeenNow() + ": " + why);
+        Play(showing == Show.Dash ? BearThreatAnimator.BurstStart : null);     // Leap - when it runs (UpdateCharge)
+        Log("BURST #" + burstNo + " (" + showing + ") from " + chargeFrom.ToString("F0") + " m, he sees " + SeenNow() + ", " + Vector3.Angle(Knowledge.PlayerLookDirection, bearing).ToString("F0") + " deg from his look: " + why);
         Say("ВИЛІТ!");
     }
 
@@ -586,7 +704,7 @@ public partial class BearHuntState
         // Slam: out into the open, stops, slams; then the charge.
         if (!slamming)
         {
-            Movement.SetSpeed(runSpeed);
+            Pace(runSpeed);
             RunTo(player);
             bool seen = playerSight == null || playerSight.VisibleShare > 0.3f;
             float ran = ranOutFrom - FlatDistance(transform.position, player);
@@ -610,6 +728,13 @@ public partial class BearHuntState
             return;
         }
         fixedLine = false;
+        if (HePassedIt(player))
+        {
+            Log("BURST #" + burstNo + " (Slam) -> CANCELLED: he walked past it meanwhile - does not run after him from behind");
+            Say("ПОВЗ: ведмідь лишився позаду");
+            EndBurst();
+            return;
+        }
         SetBurst(Burst.Charge);
     }
 
@@ -620,11 +745,27 @@ public partial class BearHuntState
         closest = Mathf.Min(closest, front);
         TrackDash(him, front);
 
+        if (showing == Show.Leap && !leapShown && Movement.CurrentSpeed >= 5f)
+        {
+            leapShown = true;                               // paws up - on the run, not from standing
+            PlayLeap();
+        }
         if (!leapt && TimeToHit(front) <= lockTime)
         {
             leapt = true;                                   // the last moment: a leap with the paws, a growl
-            Play(BearThreatAnimator.BurstLeap);
+            if (!leapPlaying)
+                PlayLeap();
             PlayAt(Pick(display != null ? display.growlClips : null), 1f, 1.1f);
+        }
+
+        // It fell behind him and he has not seen it: no running after him (D-142).
+        passedFor = !fixedLine && sawFor < seenAtLeast * 0.5f && HePassedIt(player) ? passedFor + Time.deltaTime : 0f;
+        if (passedFor > 0.3f)
+        {
+            Log("BURST #" + burstNo + " (" + showing + ") -> CANCELLED: the bear is behind him and he has not seen it");
+            Say("ПОВЗ: ведмідь лишився позаду");
+            EndBurst();
+            return;
         }
 
         // He has not seen it: no hit out of nowhere.
@@ -633,7 +774,7 @@ public partial class BearHuntState
 
         if (fixedLine)
         {
-            Movement.SetSpeed(runSpeed);
+            Pace(runSpeed);
             RunTo(linePoint + lineDirection * 8f);
             if (HasPassed())
             {
@@ -647,7 +788,7 @@ public partial class BearHuntState
 
         // Straight at him; a man who runs straight on is caught up at a sprint.
         bool runs = trueVelocity.magnitude > 6f;
-        Movement.SetSpeed(runs ? sprintSpeed : runSpeed);
+        Pace(runs ? topSpeed : runSpeed);
         Vector3 target = Knowledge.TimeSinceContact < 0.5f ? him + trueVelocity * Mathf.Clamp(front / runSpeed, 0f, 0.5f) : player;
         // A little beyond him, so the agent does not brake in front of him.
         RunTo(target + Flat(target - transform.position).normalized * 3f);
@@ -880,8 +1021,38 @@ public partial class BearHuntState
             threatAnim.Play(action);
     }
 
+    // The leap clip fits ~leapClipSpeed; test 28.12: at 12 m/s the paws slid
+    // 73-91%. While it plays, its speed follows the bear's (KeepPaws, every frame).
+    private void PlayLeap()
+    {
+        if (threatAnim == null)
+            return;
+        if (!leapPlaying)
+            normalActionSpeed = threatAnim.actionSpeed;
+        leapPlaying = true;
+        Play(BearThreatAnimator.BurstLeap);
+    }
+
+    private void KeepPaws()
+    {
+        if (!leapPlaying)
+            return;
+        if (threatAnim.IsBusy)
+            threatAnim.actionSpeed = Mathf.Clamp(Movement.CurrentSpeed / leapClipSpeed, 0.8f, 1.6f);
+        else
+            RestorePaws();
+    }
+
+    private void RestorePaws()
+    {
+        if (leapPlaying && threatAnim != null)
+            threatAnim.actionSpeed = normalActionSpeed;
+        leapPlaying = false;
+    }
+
     private void CutAnimation()
     {
+        RestorePaws();
         if (threatAnim != null)
             threatAnim.ToLocomotion(true);
     }

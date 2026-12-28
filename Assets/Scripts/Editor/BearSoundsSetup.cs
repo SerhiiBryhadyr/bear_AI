@@ -70,6 +70,17 @@ public static class BearSoundsSetup
         // component too; BearPatience (D-130) - so its settings are kept in the scene.
         BearHuntState hunt = Get<BearHuntState>(bear);
         hunt.brushClips = ByPrefix("Bear_BushBrush_");
+        hunt.startRoars = ByPrefix("Bear_HuntRoar_");               // 28.12: the break-out; none - the attack roars
+        hunt.runGrowls = ByPrefix("Bear_HuntGrowl_");               // 28.12: hoarse growls while it runs around him
+        BearRearPursuitState pursuit = bear.GetComponent<BearRearPursuitState>();
+        AudioClip[] warns = ByPrefix("Bear_WarnGrowl_");            // 28.12: pattern 1 - the warning before the face-off
+        hunt.warnRoars = ByPrefix("Bear_HuntWarn_").Concat(display.attackRoarClips).ToArray();   // 28.12: "look at me" - as fierce as the break-out
+        if (pursuit != null && warns.Length > 0)
+        {
+            Undo.RecordObject(pursuit, "Assign bear sounds");
+            pursuit.warningRoarClip = warns[0];
+            EditorUtility.SetDirty(pursuit);
+        }
         Get<BearPatience>(bear);
 
         // Breathing, sniffing, panting (D-34). Single breaths - every file
@@ -84,6 +95,7 @@ public static class BearSoundsSetup
         presence.runBreaths = ByPrefix("Bear_BreathRun_");          // 29.11: fast hoarse breathing in a chase / rush
         presence.breathLoop = C("Bear_BreathCalm_Loop_01");
         presence.pant = C("Bear_Pant_01");
+        presence.catchBreaths = ByPrefix("Bear_Pant_");             // 28.12: heavy breaths after a run
         presence.afterRoars = ByPrefix("Bear_BreathAfterRoar_");    // 28.11: _01 (a V8 exhaust) removed - new ones get picked up
         presence.calmSounds = Many("Bear_Sniff_01", "Bear_Grumble_01").Concat(ByPrefix("Bear_Yawn_")).ToArray();   // + a calm drawn-out "yawn" (28.11)
         presence.calmRoars = Many("Bear_Roar_01", "Bear_Roar_02", "Bear_GrowlRoar_01");
@@ -103,6 +115,7 @@ public static class BearSoundsSetup
 
         EditorUtility.SetDirty(bear);
         EditorSceneManager.MarkSceneDirty(bear.scene);
+        Debug.Log("[Sounds] hunt: start roars " + hunt.startRoars.Length + ", warning roars " + hunt.warnRoars.Length + ", run growls " + hunt.runGrowls.Length);
         Debug.Log("[Sounds] attack roars " + display.attackRoarClips.Length + ", breaths " + presence.breaths.Length + ", deep " + presence.deepBreaths.Length + ", rumble " + presence.rumbleBreaths.Length + ", tense " + presence.tenseBreaths.Length + ", run " + presence.runBreaths.Length + ", huffs " + display.huffClips.Length);
         Debug.Log("[Sounds] assigned to " + bear.name + (missing.Count > 0 ? " - NOT found in " + Folder + ": " + string.Join(", ", missing) : " - all found") + ". Save the scene.");
     }

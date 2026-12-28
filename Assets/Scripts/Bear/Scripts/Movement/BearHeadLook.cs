@@ -18,6 +18,12 @@ using UnityEngine;
 // only, no up / down. At most BearVision.maxHeadTurn from the body;
 // the turn speeds up and slows down like a real head.
 //
+// 28.12: the turn on top of the animation never goes past maxOnTop. Before,
+// it was counted round the circle (SmoothDampAngle): a clip that swings the
+// body while he changes sides pushed it past 180 deg - and it stayed there,
+// a full circle too far: the head seemed right, but every neck bone was
+// twisted by ~110 deg (thin neck, the head inside the body) till the end.
+//
 // No look point -> the head goes back smoothly to the animation as is.
 // Untick the component -> the old way (the eyes turn only in the logic).
 // =====================================================================
@@ -38,6 +44,14 @@ public class BearHeadLook : MonoBehaviour
     public float turnTime = 0.25f;
     [Tooltip("Fastest head turn (deg/s).")]
     public float maxTurnSpeed = 240f;
+
+    [Tooltip("The neck never turns farther than this (deg) on top of the animation (28.12).")]
+    public float maxOnTop = 120f;
+
+    // Set by a state, reset by the same state (28.12, the hunt: a running
+    // bear holds its head steadier). 180 and 1 = nothing changes.
+    public float MostTurn { get; set; } = 180f;             // deg from the body
+    public float Slower { get; set; } = 1f;                 // times slower
 
     [Header("Debug")]
     [Tooltip("At Start: which bones turn and their shares.")]
@@ -145,14 +159,17 @@ public class BearHeadLook : MonoBehaviour
             Vector3 toPoint = Flat(vision.LookPoint - eyes.position);
             if (toPoint.sqrMagnitude > 0.01f)
             {
-                float wanted = Mathf.Clamp(Vector3.SignedAngle(body, toPoint, Vector3.up),
-                                           -vision.maxHeadTurn, vision.maxHeadTurn);
+                float most = Mathf.Min(vision.maxHeadTurn, MostTurn);
+                float wanted = Mathf.Clamp(Vector3.SignedAngle(body, toPoint, Vector3.up), -most, most);
                 goal = Mathf.DeltaAngle(animatedYaw, wanted);
             }
         }
 
         // 3. Smoothly, like a real head: speeds up, slows down.
-        turn = Mathf.SmoothDampAngle(turn, goal, ref turnSpeed, turnTime, maxTurnSpeed);
+        //    Always the short way through straight ahead, never round the back.
+        goal = Mathf.Clamp(goal, -maxOnTop, maxOnTop);
+        float slower = Mathf.Max(1f, Slower);
+        turn = Mathf.SmoothDamp(turn, goal, ref turnSpeed, turnTime * slower, maxTurnSpeed / slower);
 
         // 4. Shared between the neck and the head, around the vertical.
         //    A turned bone carries its children, so the head gets the whole turn.

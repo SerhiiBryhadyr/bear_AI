@@ -841,7 +841,7 @@ MonoBehaviour:
   unsureTime: 2
   turnSpeed: 180
   repathInterval: 0.25
-  warningRoarClip: {fileID: 8300000, guid: e6de7271aefc84905b3f819bb662fee1, type: 3}
+  warningRoarClip: {fileID: 8300000, guid: 8d12f626fa22b4529a75bc2dc277ce6a, type: 3}
   roarVolume: 1
   logCues: 1
 --- !u!114 &694889834
@@ -1116,7 +1116,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   triggerDistance: 12
-  surpriseAfter: 5
+  surpriseAfter: 30
   goodFlee: 0.25
   mediumFlee: 0.3
   angryFlee: 0.1
@@ -1475,19 +1475,21 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 900ba58c005be41efaa108361e4f441a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
-  useBursts: 1
+  useBursts: 0
   firstPause: {x: 3, y: 8}
   burstPause: {x: 5, y: 20}
   longPauseChance: 0.25
   longPause: {x: 15, y: 20}
   walkBefore: 4
-  lookAheadTime: {x: 3, y: 7}
-  reactTime: 2
+  aheadTime: {x: 5, y: 9}
+  laneLength: {x: 30, y: 35}
+  viewAngle: 40
   laneSeen: 0.6
-  forestAngle: 45
-  openAngle: 75
   laneWait: 4
-  laneMin: 16
+  showMin: 22
+  slamFrom: 30
+  slamAngle: 25
+  leapClipSpeed: 7
   lockTime: 1
   earlyDash: 0.5
   turnFromCourse: 35
@@ -1503,12 +1505,13 @@ MonoBehaviour:
   runAtItBy: 8
   runAtItWithin: 20
   runAtItSeen: 1
-  showWords: 1
+  showWords: 0
   runSpeed: 9.5
   sprintSpeed: 13
   trotSpeed: 6
-  sprintOnAt: 8
-  sprintOffAt: 4
+  sprintFrom: 15
+  sprintUntil: 6
+  speedUp: 5
   huntAcceleration: 16
   sideDistance: {x: 15, y: 23}
   behindDistance: {x: 14, y: 18}
@@ -1536,16 +1539,50 @@ MonoBehaviour:
   - {fileID: 8300000, guid: 2ab75287dc1c94e7b8996f4a176027bc, type: 3}
   - {fileID: 8300000, guid: ccd7be722d7de4024b54e251dc3faac4, type: 3}
   brushVolume: 1
+  startRoars:
+  - {fileID: 8300000, guid: 6e99b612a6fb74e3095d805a874cba4c, type: 3}
+  - {fileID: 8300000, guid: 6e62d4c27c9634118a60d5fe89a30d1d, type: 3}
+  runGrowls:
+  - {fileID: 8300000, guid: bc492daafae62444285baf94ad31dd7a, type: 3}
+  - {fileID: 8300000, guid: 515efe589ac464f2ba22fc948c0f72de, type: 3}
   brushPitch: {x: 0.7, y: 0.85}
   brushEvery: {x: 0.8, y: 1.4}
   growlEvery: {x: 3, y: 6}
   soundDistance: 60
   nearDistance: 8
   logTick: 1
+  useGaze: 1
+  gazeAngle: 30
+  gazeTime: 0.7
+  closerAfter: 5
+  closerDistance: {x: 16, y: 18}
+  warnAfter: 8
+  strikeAfter: {x: 9, y: 12}
+  strikeFrom: {x: 15, y: 28}
+  gazeInCharge: 0.25
+  veerTime: 1
+  lateTime: 0.6
+  veerSharpness: 12
+  stareTime: 10
+  stareMove: 10
+  stopsToEnd: 3
+  comeWithin: 25
+  comeAngle: 35
+  comeWarn: 3
+  comeCharge: 8
+  comeTime: 1
+  comeForget: 1.5
+  warnRoars:
+  - {fileID: 8300000, guid: c2f968068318a4871a72a18079986215, type: 3}
+  - {fileID: 8300000, guid: b41383bed1812482cab5173cc8c9b761, type: 3}
+  - {fileID: 8300000, guid: 99a06b402df2345d6b941c5aac547d69, type: 3}
+  - {fileID: 8300000, guid: 21b966f396fc34f86914574da2b6e1d3, type: 3}
+  - {fileID: 8300000, guid: 7ac3ce8dae75842068efdbd99bc43bf8, type: 3}
+  hushBefore: 1
   holdInThicket: 1
   thicketFaceOff: 8
   thicketImpatience: 12
-  thicketLost: 10
+  lostInThicket: 3
 --- !u!1 &728657698
 GameObject:
   m_ObjectHideFlags: 0

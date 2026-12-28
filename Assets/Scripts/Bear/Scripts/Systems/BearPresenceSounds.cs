@@ -55,6 +55,16 @@ public class BearPresenceSounds : MonoBehaviour
     [Tooltip("No single breaths assigned - this loop instead (Bear_BreathCalm_Loop_01).")]
     public AudioClip breathLoop;
 
+    [Header("Catching its breath after a run (28.12, D-150) - off = as before")]
+    [Tooltip("Fast breathing only while it really runs; it stops - the fast clip fades, then heavy slow breaths, slower and quieter, till it is calm. Off - as before 28.12: fast breaths all through a chase / a hunt even standing, and the panting over them (two clips at once).")]
+    public bool catchBreath = true;
+    [Tooltip("Heavy breaths after a run (Bear_Pant_*). Empty - the panting clip below.")]
+    public AudioClip[] catchBreaths;
+    [Tooltip("Running this long (s) - completely out of breath.")]
+    public float effortTime = 6f;
+    [Tooltip("Standing or walking this long (s) - calm again.")]
+    public float recoverTime = 14f;
+
     [Header("Other clips (Assets/Audio/Bear)")]
     public AudioClip pant;                                  // Bear_Pant_01
     [Tooltip("Breaths after a roar, one at random (Bear_BreathAfterRoar_*). 28.11: the old one sounded like a V8 exhaust - removed; empty - none.")]
@@ -107,6 +117,9 @@ public class BearPresenceSounds : MonoBehaviour
     private BearThreatDisplay display;
     private float nextCalmSound;
     private float fastFor;
+    private float effort;                                   // 0 calm .. 1 out of breath (28.12)
+    private float slowFor;
+    private bool runClip;                                   // the breath that plays now is a running one
     private float afterRoarAt = -1f;
     private float lastAfterRoar = -999f;
     private BearRearPursuitState rearPursuit;               // 5.12: hidden until its warning roar
@@ -163,6 +176,8 @@ public class BearPresenceSounds : MonoBehaviour
         bool threat = state == BearState.FaceOff || state == BearState.CloseEncounter;
         bool running = runBreaths != null && runBreaths.Length > 0 &&
                        (state == BearState.Chase || state == BearState.Hunt || (threat && movement != null && movement.CurrentSpeed > runSpeed));
+        if (catchBreath)
+            running = UpdateEffort(running);                // 28.12
         if (state != BearState.Hunt || hunt == null || !hunt.Quiet)     // 26.12: the hunt goes quiet now and then (10 p. 5.1)
             UpdateBreathing(hidden, threat, running);
 
@@ -179,7 +194,7 @@ public class BearPresenceSounds : MonoBehaviour
             fastFor += Time.deltaTime;
         else if (speed < walkSpeed)
         {
-            if (fastFor >= runTime && !hidden)
+            if (fastFor >= runTime && !hidden && !catchBreath)
                 PlayShot(pant);
             fastFor = 0f;
         }
@@ -199,6 +214,33 @@ public class BearPresenceSounds : MonoBehaviour
         }
     }
 
+    // ---------------------------------------------------------------
+    // 28.12 (D-150): out of breath by running, calm again by standing.
+    // Returns: does it breathe as a running bear now? Only while it moves
+    // fast; once it stops, the fast clip (4-5 s long) fades in ~1 s.
+    // ---------------------------------------------------------------
+    private bool UpdateEffort(bool runningState)
+    {
+        float speed = movement != null ? movement.CurrentSpeed : 0f;
+        bool fast = speed > runSpeed;
+        slowFor = fast ? 0f : slowFor + Time.deltaTime;
+        effort = Mathf.Clamp01(effort + (fast ? Time.deltaTime / effortTime : -Time.deltaTime / recoverTime));
+
+        // The clip does not fit any more: a fast one while it stands, a slow one while it runs again.
+        bool wrong = runClip ? slowFor > 0.5f : fast && runningState && fastFor > 0.7f;
+        if (wrong && breathSource.isPlaying)
+        {
+            breathSource.volume *= Mathf.Exp(-Time.deltaTime * 4f);
+            if (breathSource.volume < 0.05f * volume)
+            {
+                breathSource.Stop();
+                runClip = false;
+                nextBreath = Time.time;                     // the first heavy breath right after it
+            }
+        }
+        return runningState && slowFor < 0.5f;
+    }
+
     private bool HasBreaths => breaths != null && breaths.Length > 0;
 
     // One breath at a time: the next starts after this one + a pause.
@@ -215,8 +257,14 @@ public class BearPresenceSounds : MonoBehaviour
             return;
         }
 
+        // 28.12: it has run and stands now - heavy breaths, the longer it stands the calmer.
+        bool winded = catchBreath && !running && !stalking && effort > 0.15f;
         AudioClip[] set;
-        if (running)
+        if (winded)
+            set = effort < 0.4f && deepBreaths != null && deepBreaths.Length > 0 ? deepBreaths
+                : catchBreaths != null && catchBreaths.Length > 0 ? catchBreaths
+                : pant != null ? new[] { pant } : breaths;
+        else if (running)
             set = runBreaths;                               // 29.11: a chase - not the calm breathing
         else if (threat)
         {
@@ -237,11 +285,18 @@ public class BearPresenceSounds : MonoBehaviour
         breathSource.clip = clip;
         breathSource.volume = volume * (running ? 1f : stalking ? stalkVolume : threat ? threatBreathVolume : 1f);
         breathSource.pitch = Random.Range(0.95f, 1.05f);
+        if (winded)
+        {
+            breathSource.volume = volume * Mathf.Lerp(0.5f, 1f, effort);
+            breathSource.pitch *= Mathf.Lerp(0.88f, 1f, effort);        // slower, too
+        }
+        runClip = running;
         breathSource.Play();
-        SoundJournal.Played(clip, "breath", breathSource.pitch);
+        SoundJournal.Played(clip, winded ? "catches its breath " + Mathf.RoundToInt(effort * 100f) + "%" : "breath", breathSource.pitch);
 
         bool agitated = threat && display != null && display.Level >= 2;
-        float pause = running ? Random.Range(runBreathGap.x, runBreathGap.y)
+        float pause = winded ? Mathf.Lerp(1.5f, 0.15f, effort)
+                    : running ? Random.Range(runBreathGap.x, runBreathGap.y)
                     : threat ? Random.Range(threatBreathPause.x, threatBreathPause.y) * (agitated ? agitatedPauseScale : 1f)
                              : Random.Range(breathPause.x, breathPause.y) * (stalking ? 1.5f : 1f);
         nextBreath = Time.time + clip.length / breathSource.pitch + pause;

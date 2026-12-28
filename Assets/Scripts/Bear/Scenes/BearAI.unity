@@ -566,6 +566,11 @@ MonoBehaviour:
   mercyRunDistance: {x: 25, y: 35}
   mercySideStep: {x: 5, y: 7}
   veerDetour: 1.6
+  veerOnGround: 1
+  veerRoom:
+  - 20
+  - 12
+  - 8
   mercyRunTime: 6
   attackHold: 2
   patternLoseContactTime: 6
@@ -1064,7 +1069,7 @@ MonoBehaviour:
   searchLookTime: 1
   searchMaxTime: 30
   useHunt: 1
-  testHuntAlways: 0
+  testHuntAlways: 1
   huntIfWalked: 0.3
   huntIfRan: 0.5
   decideTime: 1.5
@@ -1470,6 +1475,35 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 900ba58c005be41efaa108361e4f441a, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  useBursts: 1
+  firstPause: {x: 3, y: 8}
+  burstPause: {x: 5, y: 20}
+  longPauseChance: 0.25
+  longPause: {x: 15, y: 20}
+  walkBefore: 4
+  lookAheadTime: {x: 3, y: 7}
+  reactTime: 2
+  laneSeen: 0.6
+  forestAngle: 45
+  openAngle: 75
+  laneWait: 4
+  laneMin: 16
+  lockTime: 1
+  earlyDash: 0.5
+  turnFromCourse: 35
+  awayFromBear: 45
+  dashAtLeast: 0.5
+  hitDistance: 2
+  seenAtLeast: 1
+  passBy: 2.5
+  dodgesToEnd: 3
+  lookAfter: {x: 1, y: 2}
+  standHit: 2
+  standAfterDodge: 3
+  runAtItBy: 8
+  runAtItWithin: 20
+  runAtItSeen: 1
+  showWords: 1
   runSpeed: 9.5
   sprintSpeed: 13
   trotSpeed: 6
@@ -1508,6 +1542,10 @@ MonoBehaviour:
   soundDistance: 60
   nearDistance: 8
   logTick: 1
+  holdInThicket: 1
+  thicketFaceOff: 8
+  thicketImpatience: 12
+  thicketLost: 10
 --- !u!1 &728657698
 GameObject:
   m_ObjectHideFlags: 0

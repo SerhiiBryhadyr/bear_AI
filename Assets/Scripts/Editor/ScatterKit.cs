@@ -21,6 +21,11 @@ using Object = UnityEngine.Object;
 //   kit_photo       photos of presets, smallest and largest size next to a pole
 //   kit_test        plants presets on a small separate piece of ground far from the
 //                   map, takes a photo and throws the ground away (his map stays as it is)
+//   kit_map         writes heights, ground layers, trees and objects of an area to files (reads only)
+//   kit_rock        sharp details for the blurred rock material (Rock_A)
+//   kit_plant       plants a plan (Hut/map/plan.txt) with ordinary ScatterZones under one object
+//   kit_unplant     takes that object away, its grass too
+//   kit_paint       ground layers from a file; the old ones are kept next to it (restore=file)
 //   contour pts=    points of the Scene view picture (0..1, from the lower left)
 //                   -> places on the ground
 // =====================================================================
@@ -55,6 +60,11 @@ public static class ScatterKit
             case "kit_make": Make(); return true;
             case "kit_photo": Photo(a); return true;
             case "kit_test": Test(a); return true;
+            case "kit_map": Map(a); return true;
+            case "kit_rock": Rock(a); return true;
+            case "kit_plant": Plant(a); return true;
+            case "kit_unplant": Unplant(a["root"]); return true;
+            case "kit_paint": Paint(a); return true;
         }
         return false;
     }
@@ -620,6 +630,11 @@ public static class ScatterKit
         Preset(G + "7_Trunk_Birch", birch, 0.9f, 2f, 3f, 0.2f, 1f, 0.05f, 0.5f, 25f, 1f, true, trail);
         Preset(G + "8_Log_Cut", log, 0.8f, 1.2f, 3.5f, 0.1f, 1f, 0.08f, 0.5f, 20f, 1.5f, true, trail);
         Preset(G + "9_Roots", roots, 0.6f, 1.2f, 1.5f, 0.6f, 1f, 0.08f, 0.35f, 30f, 0.3f, false, trail);
+        // Low copies of his bushes: his own presets (2.5-5 m high) stay as they are.
+        const string B = "Bush_Presset/Bushes/";
+        LowBush(B + "11_bush_dark_min", Model("Flora/Details/Bushes/Bush_50_LOD.prefab"), 0.35f, 0.75f, 1.6f, 5f, 0.2f, trail);
+        LowBush(B + "12_bush_light_min", Model("Flora/Details/Bushes/Bush_light_LOD.prefab"), 0.3f, 0.6f, 1.8f, 1.5f, 0.15f, trail);
+        LowBush(B + "13_bush_B_min", Model("Flora/Details/Bushes/Bush_B.prefab"), 1.1f, 2.3f, 1.3f, 5f, 0.2f, trail);
         AssetDatabase.SaveAssets();
         say("kit is ready");
     }
@@ -657,6 +672,11 @@ public static class ScatterKit
         else
             EditorUtility.SetDirty(p);
         say("preset " + name + " -> " + prefab.name);
+    }
+
+    private static void LowBush(string name, GameObject prefab, float min, float max, float apart, float density, float sink, TerrainLayer trail)
+    {
+        Preset(name, prefab, min, max, apart, density, 0.4f, sink, 0.6f, 35f, 1.2f, true, trail);
     }
 
     // Several stones as one object (one mesh - one thing for the computer to draw).
@@ -991,6 +1011,263 @@ public static class ScatterKit
             Object.DestroyImmediate(red);
             Object.DestroyImmediate(white);
         }
+    }
+
+    // ---------------------------------------------------------------
+    // Planting by a plan. Lines:
+    //   root  | name
+    //   zone  | folder | name | preset | seed | x,z;x,z;...
+    //   grass | folder | name | preset | seed | x,z;x,z;...
+    //   place | folder | model | x,z | yaw | size | sink | align
+    // ---------------------------------------------------------------
+    private static void Plant(Dictionary<string, string> a)
+    {
+        string file = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "map", a.TryGetValue("file", out string f) ? f : "plan.txt");
+        GameObject root = null;
+        System.Reflection.MethodInfo sit = typeof(ScatterGenerator).GetMethod("SitOnGround", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        int bad = 0;
+        foreach (string line in File.ReadAllLines(file))
+        {
+            string[] c = line.Split('|').Select(t => t.Trim()).ToArray();
+            if (c[0] == "root")
+            {
+                Unplant(c[1]);
+                root = new GameObject(c[1]);
+                Undo.RegisterCreatedObjectUndo(root, "Plant");
+            }
+            if (c[0] == "zone" || c[0] == "grass")
+            {
+                Transform folder = Folder(root.transform, c[1]);
+                Vector2[] pts = c[5].Split(';').Select(t => t.Split(',')).Select(t => new Vector2(float.Parse(t[0], CultureInfo.InvariantCulture), float.Parse(t[1], CultureInfo.InvariantCulture))).ToArray();
+                Vector3 centre = new Vector3(pts.Average(p => p.x), 0f, pts.Average(p => p.y));
+                ScatterTerrain.SampleGround(centre, out centre.y, out _);
+                GameObject go = new GameObject(c[2]);
+                Undo.RegisterCreatedObjectUndo(go, "Plant");
+                go.transform.SetParent(folder, false);
+                go.transform.position = centre;
+                ScatterZone zone = go.AddComponent<ScatterZone>();
+                zone.seed = int.Parse(c[4]);
+                zone.showOutline = false;
+                zone.points = pts.Select(p =>
+                {
+                    ScatterTerrain.SampleGround(new Vector3(p.x, 0f, p.y), out float y, out _);
+                    return new Vector3(p.x, y, p.y) - centre;
+                }).ToList();
+                if (c[0] == "zone")
+                {
+                    zone.preset = AssetDatabase.LoadAssetAtPath<ScatterPreset>(Presets + c[3] + ".asset");
+                    if (zone.preset == null)
+                        throw new Exception("no preset " + c[3]);
+                    ScatterGenerator.Generate(zone);
+                    Transform made = zone.transform.Find(ScatterZone.GeneratedName);
+                    say("   " + c[2] + ": " + (made == null ? 0 : made.childCount) + " on " + N(zone.AreaXZ()) + " m2");
+                }
+                else
+                {
+                    ScatterDetails grass = go.AddComponent<ScatterDetails>();
+                    grass.preset = AssetDatabase.LoadAssetAtPath<ScatterDetailPreset>(Presets + c[3] + ".asset");
+                    if (grass.preset == null)
+                        throw new Exception("no preset " + c[3]);
+                    grass.seed = zone.seed;
+                    ScatterDetailsGenerator.Generate(grass);
+                    say("   " + c[2] + ": " + (grass.lastReport ?? "").Replace("\n", " / "));
+                }
+            }
+            if (c[0] == "place")
+            {
+                GameObject go = (GameObject)PrefabUtility.InstantiatePrefab(Model(c[2]), Folder(root.transform, c[1]));
+                Undo.RegisterCreatedObjectUndo(go, "Plant");
+                float[] at = c[3].Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToArray();
+                Vector3 p = new Vector3(at[0], 0f, at[1]);
+                ScatterTerrain.SampleGround(p, out p.y, out _);
+                go.transform.localScale *= float.Parse(c[5], CultureInfo.InvariantCulture);
+                ScatterItem item = new ScatterItem { sinkDepth = float.Parse(c[6], CultureInfo.InvariantCulture), alignToSlope = float.Parse(c[7], CultureInfo.InvariantCulture), maxBury = 3f };
+                if (!(bool)sit.Invoke(null, new object[] { go.transform, p, Quaternion.Euler(0f, float.Parse(c[4], CultureInfo.InvariantCulture), 0f) * go.transform.rotation, item }))
+                    bad++;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(go.transform);
+                Physics.SyncTransforms();
+            }
+        }
+        if (root != null)
+            say("planted " + root.name + ": " + root.GetComponentsInChildren<ScatterZone>().Length + " zones, " + root.GetComponentsInChildren<Transform>().Count(t => PrefabUtility.IsOutermostPrefabInstanceRoot(t.gameObject)) + " objects" + (bad > 0 ? ", did not sit: " + bad : ""));
+        EditorSceneManager.MarkSceneDirty(UnityEngine.SceneManagement.SceneManager.GetActiveScene());
+    }
+
+    private static Transform Folder(Transform root, string name)
+    {
+        Transform t = root.Find(name);
+        if (t != null)
+            return t;
+        t = new GameObject(name).transform;
+        t.SetParent(root, false);
+        return t;
+    }
+
+    private static void Unplant(string name)
+    {
+        GameObject old = GameObject.Find("/" + name);
+        if (old == null)
+            return;
+        foreach (ScatterDetails grass in old.GetComponentsInChildren<ScatterDetails>(true))
+            ScatterDetailsGenerator.Clear(grass);
+        Undo.DestroyObjectImmediate(old);
+        say("taken away: " + name);
+    }
+
+    // ---------------------------------------------------------------
+    // Ground layers. File: int x, z, width, height, layers, then bytes (row by row, layer by layer).
+    // ---------------------------------------------------------------
+    private static void Paint(Dictionary<string, string> a)
+    {
+        string folder = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "map");
+        string[] at = a["at"].Split(',');
+        TerrainData d = ScatterTerrain.FindTerrain(new Vector3(float.Parse(at[0], CultureInfo.InvariantCulture), 0f, float.Parse(at[1], CultureInfo.InvariantCulture))).terrainData;
+        string from = Path.Combine(folder, a.TryGetValue("restore", out string r) ? r : "paint.bin");
+        using (BinaryReader b = new BinaryReader(File.OpenRead(from)))
+        {
+            int x0 = b.ReadInt32(), z0 = b.ReadInt32(), w = b.ReadInt32(), h = b.ReadInt32(), layers = b.ReadInt32();
+            if (layers != d.alphamapLayers)
+                throw new Exception("the terrain has " + d.alphamapLayers + " layers, the file " + layers);
+            if (r == null)
+            {
+                float[,,] was = d.GetAlphamaps(x0, z0, w, h);
+                string keep = Path.Combine(folder, "ground_before_" + DateTime.Now.ToString("yyyy-MM-dd_HHmmss") + ".bin");
+                using (BinaryWriter o = new BinaryWriter(File.Create(keep)))
+                {
+                    foreach (int i in new[] { x0, z0, w, h, layers })
+                        o.Write(i);
+                    for (int z = 0; z < h; z++)
+                        for (int x = 0; x < w; x++)
+                            for (int l = 0; l < layers; l++)
+                                o.Write((byte)Mathf.RoundToInt(was[z, x, l] * 255f));
+                }
+                say("old ground: " + Path.GetFileName(keep));
+            }
+            float[,,] map = new float[h, w, layers];
+            for (int z = 0; z < h; z++)
+                for (int x = 0; x < w; x++)
+                {
+                    float sum = 0f;
+                    for (int l = 0; l < layers; l++)
+                        sum += map[z, x, l] = b.ReadByte();
+                    for (int l = 0; l < layers; l++)
+                        map[z, x, l] /= Mathf.Max(1f, sum);
+                }
+            d.SetAlphamaps(x0, z0, map);
+            say("painted " + w + "x" + h + " cells");
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // The area as numbers: kit_map from=x,z size=m
+    // ---------------------------------------------------------------
+    private static void Map(Dictionary<string, string> a)
+    {
+        string[] f = a["from"].Split(',');
+        float x0 = float.Parse(f[0], CultureInfo.InvariantCulture), z0 = float.Parse(f[1], CultureInfo.InvariantCulture);
+        int size = int.Parse(a["size"], CultureInfo.InvariantCulture);
+        string folder = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "map");
+        Directory.CreateDirectory(folder);
+        Terrain t = ScatterTerrain.FindTerrain(new Vector3(x0 + size * 0.5f, 0f, z0 + size * 0.5f));
+        TerrainData d = t.terrainData;
+        Vector3 p = t.transform.position;
+
+        using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(folder, "height.bin"))))
+            for (int z = 0; z < size; z++)
+                for (int x = 0; x < size; x++)
+                    w.Write(t.SampleHeight(new Vector3(x0 + x, 0f, z0 + z)) + p.y);
+
+        float step = d.size.x / d.alphamapWidth;
+        int px = Mathf.FloorToInt((x0 - p.x) / step), pz = Mathf.FloorToInt((z0 - p.z) / step), n = Mathf.CeilToInt(size / step);
+        float[,,] map = d.GetAlphamaps(px, pz, n, n);
+        int layers = map.GetLength(2);
+        using (BinaryWriter w = new BinaryWriter(File.Create(Path.Combine(folder, "splat.bin"))))
+            for (int z = 0; z < n; z++)
+                for (int x = 0; x < n; x++)
+                    for (int l = 0; l < layers; l++)
+                        w.Write((byte)Mathf.RoundToInt(map[z, x, l] * 255f));
+
+        List<string> lines = new List<string> { "splat " + N(p.x + px * step) + " " + N(p.z + pz * step) + " " + step.ToString("0.#####", CultureInfo.InvariantCulture) + " " + n + " " + layers };
+        for (int l = 0; l < layers; l++)
+            lines.Add("layer " + l + " " + d.terrainLayers[l].name.Replace(' ', '_'));
+        foreach (TreeInstance tree in d.treeInstances)
+        {
+            Vector3 w = Vector3.Scale(tree.position, d.size) + p;
+            if (w.x >= x0 && w.x < x0 + size && w.z >= z0 && w.z < z0 + size)
+                lines.Add("tree " + N(w.x) + " " + N(w.z) + " " + N(tree.heightScale) + " " + d.treePrototypes[tree.prototypeIndex].prefab.name.Replace(' ', '_'));
+        }
+        foreach (GameObject go in Object.FindObjectsOfType<Transform>().Select(o => o.gameObject).Where(PrefabUtility.IsOutermostPrefabInstanceRoot))
+        {
+            Vector3 w = go.transform.position;
+            Renderer[] all = go.GetComponentsInChildren<Renderer>();
+            if (all.Length == 0 || w.x < x0 || w.x >= x0 + size || w.z < z0 || w.z >= z0 + size)
+                continue;
+            Bounds b = all[0].bounds;
+            foreach (Renderer r in all)
+                b.Encapsulate(r.bounds);
+            ScatterZone zone = go.GetComponentInParent<ScatterZone>();
+            lines.Add("object " + N(b.center.x) + " " + N(b.center.z) + " " + N(b.size.x) + " " + N(b.size.y) + " " + N(b.size.z) + " " + SourceName(go).Replace(' ', '_') + " " + (zone != null ? zone.name.Replace(' ', '_') : go.transform.parent != null ? go.transform.root.name.Replace(' ', '_') : "-"));
+        }
+        foreach (ScatterZone zone in Object.FindObjectsOfType<ScatterZone>(true).Where(q => q.points.Count > 2))
+        {
+            Bounds b = zone.GetBoundsXZ();
+            if (b.max.x > x0 && b.min.x < x0 + size && b.max.z > z0 && b.min.z < z0 + size)
+                lines.Add("zone " + zone.name.Replace(' ', '_') + " " + (zone.preset != null ? zone.preset.name.Replace(' ', '_') : zone.GetComponent<ScatterDetails>() != null && zone.GetComponent<ScatterDetails>().preset != null ? "GRASS:" + zone.GetComponent<ScatterDetails>().preset.name.Replace(' ', '_') : "-") + " " +
+                          zone.transform.root.name.Replace(' ', '_') + "/" + (zone.transform.parent != null ? zone.transform.parent.name.Replace(' ', '_') : "-") + " " + string.Join(";", Enumerable.Range(0, zone.points.Count).Select(i => N(zone.GetWorldPoint(i).x) + "," + N(zone.GetWorldPoint(i).z))));
+        }
+        File.WriteAllLines(Path.Combine(folder, "map.txt"), lines);
+        say("map: " + lines.Count + " lines, splat " + n + "x" + n + "x" + layers + ", trees drawn " + t.drawTreesAndFoliage);
+    }
+
+    // ---------------------------------------------------------------
+    // Rock_A: its own picture is only 512 px for a five-metre rock. The pack has fine
+    // details for it (Rock_Details), but the material never got them.
+    //   kit_rock tile=6 albedo=1 normal=1
+    // ---------------------------------------------------------------
+    private static void Rock(Dictionary<string, string> a)
+    {
+        const string Folder = Base + "Flora/Rocks/";
+        string path = Folder + "Materials/Rock_A.mat";
+        backup = null;
+        Keep(path);
+        // The two pictures are made from Rock_Details_01 of the same pack (Hut/map) and copied into the project once.
+        string from = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "map");
+        foreach (string name in new[] { "Rock_Detail_Colour.png", "Rock_Detail_Normal.png" })
+            if (File.Exists(Path.Combine(from, name)))
+                File.Copy(Path.Combine(from, name), Kit + "/Materials/" + name, true);
+        Texture2D colour = Import(Kit + "/Materials/Rock_Detail_Colour.png", false), bump = Import(Kit + "/Materials/Rock_Detail_Normal.png", true);
+        Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        float tile = float.Parse(a["tile"], CultureInfo.InvariantCulture);
+        m.SetTexture("_DetailAlbedoMap", colour);
+        m.SetTexture("_DetailNormalMap", bump);
+        m.SetTextureScale("_DetailAlbedoMap", Vector2.one * tile);
+        float strong = float.Parse(a["albedo"], CultureInfo.InvariantCulture);
+        m.SetFloat("_DetailAlbedoMapScale", strong);
+        m.SetFloat("_DetailNormalMapScale", float.Parse(a["normal"], CultureInfo.InvariantCulture));
+        if (a.TryGetValue("smooth", out string smooth))
+            m.SetFloat("_Smoothness", float.Parse(smooth, CultureInfo.InvariantCulture));
+        CoreKeyword(m, "_DETAIL_MULX2", strong == 1f);
+        CoreKeyword(m, "_DETAIL_SCALED", strong != 1f);
+        EditorUtility.SetDirty(m);
+        AssetDatabase.SaveAssets();
+        say("Rock_A: details " + colour.width + " px, repeated " + N(tile) + " times, keywords " + string.Join(" ", m.shaderKeywords) + ", shader " + m.shader.name);
+    }
+
+    private static void CoreKeyword(Material m, string word, bool on)
+    {
+        if (on) m.EnableKeyword(word); else m.DisableKeyword(word);
+    }
+
+    private static Texture2D Import(string path, bool normal)
+    {
+        AssetDatabase.ImportAsset(path);
+        TextureImporter t = (TextureImporter)AssetImporter.GetAtPath(path);
+        t.textureType = normal ? TextureImporterType.NormalMap : TextureImporterType.Default;
+        t.sRGBTexture = false;      // grey 0.5 = "do not change"
+        t.maxTextureSize = 1024;
+        t.anisoLevel = 4;
+        t.SaveAndReimport();
+        return AssetDatabase.LoadAssetAtPath<Texture2D>(path);
     }
 
     // ---------------------------------------------------------------

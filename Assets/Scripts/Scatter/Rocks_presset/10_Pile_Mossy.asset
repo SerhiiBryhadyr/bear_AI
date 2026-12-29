@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 10_Pile_Mossy
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 1800511803647384297, guid: 8d909db02d6d74bd9a46c94996bf6abb, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.25
+    scaleRange: {x: 0.7, y: 1.1}
+    alignToSlope: 1
+    sinkDepth: 0.07
+    maxBury: 0.35
+    maxSlope: 30
+  density: 0.3
+  treeClearance: 1
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

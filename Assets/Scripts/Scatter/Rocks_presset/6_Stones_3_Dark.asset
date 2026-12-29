@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 6_Stones_3_Dark
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 4131712658171378694, guid: d44620791b5c14973b12d4c1a0135cca, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.6
+    scaleRange: {x: 0.7, y: 1.2}
+    alignToSlope: 1
+    sinkDepth: 0.06
+    maxBury: 0.3
+    maxSlope: 35
+  density: 0.8
+  treeClearance: 0.8
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967167
+  avoidOtherZones: 0
+  avoidPathLayer: 0
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

@@ -26,6 +26,9 @@ using Object = UnityEngine.Object;
 //   kit_plant       plants a plan (Hut/map/plan.txt) with ordinary ScatterZones under one object
 //   kit_unplant     takes that object away, its grass too
 //   kit_paint       ground layers from a file; the old ones are kept next to it (restore=file)
+//   kit_lod         stumps and dry trunks: no flat picture instead of the model from 9 m
+//   kit_cover       how much cover the bear has along a path (its own rule: BearCoverFinder)
+//   kit_move        puts everything of one object under a child of it
 //   contour pts=    points of the Scene view picture (0..1, from the lower left)
 //                   -> places on the ground
 // =====================================================================
@@ -65,6 +68,9 @@ public static class ScatterKit
             case "kit_plant": Plant(a); return true;
             case "kit_unplant": Unplant(a["root"]); return true;
             case "kit_paint": Paint(a); return true;
+            case "kit_lod": FarStumps(); return true;
+            case "kit_cover": Cover(a); return true;
+            case "kit_move": MoveUnder(a); return true;
         }
         return false;
     }
@@ -591,7 +597,7 @@ public static class ScatterKit
         GameObject pileMossy = Stones("Pile_Mossy", true, new Stone(M9, 3.6f, 0f, -0.07f, 0f, 30f), new Stone(M9, 2.9f, 0.4f, -0.06f, 0.1f, 140f), new Stone(M8, 3f, -0.33f, -0.05f, 0.16f, 250f, 0f, 6f), new Stone(M8, 2.6f, 0.08f, -0.05f, 0.38f, 10f),
             new Stone(M9, 2.4f, 0.12f, -0.05f, -0.36f, 80f), new Stone(M8, 2.5f, 0.17f, 0.17f, 0.08f, 200f, 12f, -8f), new Stone(M9, 1.8f, -0.12f, 0.16f, 0.12f, 300f, 0f, 10f), new Stone(M7, 1.6f, -0.58f, -0.02f, -0.1f, 300f));
         // In the ground of a path: only the top is seen.
-        GameObject path = Stones("Stone_Path", false, new Stone(M9, 3.4f, 0f, 0f, 0f, 0f));
+        GameObject path = Stones("Stone_Path", false, new Stone(L1, 1.25f, 0f, 0f, 0f, 0f));     // light, as the pebbles of the path are
         // Solid ones.
         GameObject rockMossy = Stones("Rock_Mossy", true, new Stone(M9, 6f, 0f, 0f, 0f, 0f));
 
@@ -615,7 +621,7 @@ public static class ScatterKit
         Preset(R + "8_Pile_Light", pileLight, 0.7f, 1.1f, 2.5f, 0.3f, 1f, 0.07f, 0.35f, 30f, 1f, true, trail);
         Preset(R + "9_Pile_Dark", pileDark, 0.7f, 1.1f, 2.5f, 0.3f, 1f, 0.07f, 0.35f, 30f, 1f, true, trail);
         Preset(R + "10_Pile_Mossy", pileMossy, 0.7f, 1.1f, 2.5f, 0.3f, 1f, 0.07f, 0.35f, 30f, 1f, true, trail);
-        Preset(R + "11_Stone_Path", path, 0.8f, 1.2f, 0.5f, 4f, 1f, 0.22f, 0.3f, 40f, 0.5f, false, trail);
+        Preset(R + "11_Stone_Path", path, 0.7f, 1.2f, 1f, 2f, 1f, 0.24f, 0.3f, 40f, 0.5f, false, trail);
         Preset(R + "12_Rock_Light", Model(L5), 0.6f, 1.1f, 2f, 0.5f, 0.6f, 0.12f, 0.45f, 35f, 1.2f, true, trail);
         Preset(R + "13_Rock_Grey", Model("Flora/Rocks/Rock_A_01.prefab"), 0.6f, 1.3f, 2f, 0.5f, 0.6f, 0.1f, 0.45f, 35f, 1.2f, true, trail);
         Preset(R + "14_Rock_Mossy", rockMossy, 0.9f, 1.8f, 2f, 0.5f, 0.7f, 0.1f, 0.45f, 35f, 1.2f, true, trail);
@@ -634,6 +640,10 @@ public static class ScatterKit
         const string B = "Bush_Presset/Bushes/";
         LowBush(B + "11_bush_dark_min", Model("Flora/Details/Bushes/Bush_50_LOD.prefab"), 0.35f, 0.75f, 1.6f, 5f, 0.2f, trail);
         LowBush(B + "12_bush_light_min", Model("Flora/Details/Bushes/Bush_light_LOD.prefab"), 0.3f, 0.6f, 1.8f, 1.5f, 0.15f, trail);
+        // Thickets for the bear: BearCoverFinder does not count a lone bush, it wants about 5 x 5 m of cover.
+        LowBush(B + "14_thicket_dark", Model("Flora/Details/Bushes/Bush_50_LOD.prefab"), 0.95f, 1.6f, 2.3f, 8f, 0.4f, trail);
+        LowBush(B + "15_thicket_B", Model("Flora/Details/Bushes/Bush_B.prefab"), 2.6f, 4.2f, 2.1f, 8f, 0.5f, trail);
+        LowBush(B + "16_thicket_A", Model("Flora/Details/Bushes/Bush_A.prefab"), 1.15f, 1.9f, 2f, 5f, 1f, trail);
         LowBush(B + "13_bush_B_min", Model("Flora/Details/Bushes/Bush_B.prefab"), 1.1f, 2.3f, 1.3f, 5f, 0.2f, trail);
         AssetDatabase.SaveAssets();
         say("kit is ready");
@@ -1032,8 +1042,19 @@ public static class ScatterKit
             if (c[0] == "root")
             {
                 Unplant(c[1]);
-                root = new GameObject(c[1]);
+                string[] names = c[1].Split('/');
+                root = new GameObject(names[names.Length - 1]);
                 Undo.RegisterCreatedObjectUndo(root, "Plant");
+                if (names.Length > 1)
+                {
+                    GameObject parent = GameObject.Find("/" + names[0]);
+                    if (parent == null)
+                    {
+                        parent = new GameObject(names[0]);
+                        Undo.RegisterCreatedObjectUndo(parent, "Plant");
+                    }
+                    root.transform.SetParent(parent.transform, false);
+                }
             }
             if (c[0] == "zone" || c[0] == "grass")
             {
@@ -1093,6 +1114,174 @@ public static class ScatterKit
         EditorSceneManager.MarkSceneDirty(UnityEngine.SceneManagement.SceneManager.GetActiveScene());
     }
 
+    private static void MoveUnder(Dictionary<string, string> a)
+    {
+        Transform root = GameObject.Find("/" + a["root"]).transform;
+        Transform[] all = root.Cast<Transform>().ToArray();
+        Transform to = Folder(root, a["to"]);
+        foreach (Transform t in all)
+            if (t != to)
+                Undo.SetTransformParent(t, to, "Plant");
+        say("moved " + all.Length + " folders under " + a["root"] + "/" + a["to"]);
+    }
+
+    // ---------------------------------------------------------------
+    // Stumps: the last LOD is a flat picture (16 triangles), it came in at 9 m already.
+    // Now the 1000-triangle model stays until the thing is gone from sight.
+    // ---------------------------------------------------------------
+    private static void FarStumps()
+    {
+        backup = null;
+        foreach (string path in AssetDatabase.FindAssets("t:Prefab", new[] { Base + "Flora/Foliage/fallen Logs", Base + "Flora/Foliage/2Fallen Logs" }).Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p))
+        {
+            GameObject root = PrefabUtility.LoadPrefabContents(path);
+            try
+            {
+                LODGroup group = root.GetComponent<LODGroup>();
+                if (group == null)
+                    continue;
+                List<LOD> lods = group.GetLODs().ToList();
+                LOD last = lods[lods.Count - 1];
+                if (lods.Count < 3 || last.renderers.Length == 0 || last.renderers[0] == null || Triangles(last.renderers[0]) > 50)
+                    continue;
+                Keep(path);
+                string was = string.Join("/", lods.Select(l => N(l.screenRelativeTransitionHeight * 100f)));
+                foreach (Renderer r in last.renderers)
+                    r.gameObject.SetActive(false);
+                lods.RemoveAt(lods.Count - 1);
+                LOD far = lods[lods.Count - 1];
+                far.screenRelativeTransitionHeight = 0.012f;
+                lods[lods.Count - 1] = far;
+                group.SetLODs(lods.ToArray());
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                say("fixed " + Path.GetFileNameWithoutExtension(path) + ": LODs at " + was + "% -> " + string.Join("/", lods.Select(l => N(l.screenRelativeTransitionHeight * 100f))) + "%, far model " + Triangles(far.renderers[0]) + " triangles");
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Cover along a path, by the bear's own rules (BearStalkState.VisibleFromPlayer,
+    // BearCoverFinder: the place 85% hidden, with 2.5 m around it 70%).
+    //   kit_cover path=x,z;x,z | step=8 | near=15 | far=35
+    // ---------------------------------------------------------------
+    private static void Cover(Dictionary<string, string> a)
+    {
+        Vector2[] line = a["path"].Split(';').Select(t => t.Split(',')).Select(t => new Vector2(float.Parse(t[0], CultureInfo.InvariantCulture), float.Parse(t[1], CultureInfo.InvariantCulture))).ToArray();
+        float step = a.TryGetValue("step", out string st) ? float.Parse(st, CultureInfo.InvariantCulture) : 8f;
+        const float Near = 15f, Far = 35f, Grid = 2.5f;
+        int foliage = 1 << LayerMask.NameToLayer("Foliage"), solid = ~(foliage | (1 << 2) | (1 << LayerMask.NameToLayer("UI")));
+        Physics.SyncTransforms();
+
+        List<Vector3> trunks = new List<Vector3>();
+        foreach (Terrain t in Terrain.activeTerrains)
+            foreach (TreeInstance tree in t.terrainData.treeInstances)
+            {
+                GameObject prefab = t.terrainData.treePrototypes[tree.prototypeIndex].prefab;
+                CapsuleCollider c = prefab != null ? prefab.GetComponentInChildren<CapsuleCollider>() : null;
+                Vector3 w = Vector3.Scale(tree.position, t.terrainData.size) + t.transform.position;
+                trunks.Add(new Vector3(w.x, (c != null ? c.radius * c.transform.lossyScale.x : 0.3f) * tree.widthScale, w.z));
+            }
+
+        float walked = 0f, next = 0f;
+        float sumLeft = 0f, sumRight = 0f;
+        int count = 0, noLeft = 0, noRight = 0;
+        for (int i = 0; i + 1 < line.Length; i++)
+        {
+            float length = Vector2.Distance(line[i], line[i + 1]);
+            while (next <= walked + length)
+            {
+                Vector2 at = Vector2.Lerp(line[i], line[i + 1], (next - walked) / length);
+                Vector2 ahead = (line[i + 1] - line[i]).normalized;
+                Vector3 player = new Vector3(at.x, 0f, at.y);
+                ScatterTerrain.SampleGround(player, out player.y, out _);
+                Vector3 eye = player + Vector3.up * 1.65f;
+                Vector3[] around = trunks.Where(t => new Vector2(t.x - at.x, t.z - at.y).sqrMagnitude < (Far + 5f) * (Far + 5f)).ToArray();
+                int n = Mathf.CeilToInt((Far + 3f) / Grid);
+                Dictionary<Vector2Int, float> hidden = new Dictionary<Vector2Int, float>();
+                for (int x = -n; x <= n; x++)
+                    for (int z = -n; z <= n; z++)
+                    {
+                        Vector3 p = new Vector3(player.x + x * Grid, 0f, player.z + z * Grid);
+                        float d = new Vector2(x, z).magnitude * Grid;
+                        if (d < Near - 3f || d > Far + 3f || !ScatterTerrain.SampleGround(p, out p.y, out Vector3 up) || Vector3.Angle(up, Vector3.up) > 40f)
+                            continue;
+                        hidden[new Vector2Int(x, z)] = 1f - Seen(eye, p, around, solid, foliage);
+                    }
+                float left = 0f, right = 0f, closest = 99f;
+                foreach (KeyValuePair<Vector2Int, float> h in hidden)
+                {
+                    float d = ((Vector2)h.Key).magnitude * Grid;
+                    if (h.Value < 0.85f || d < Near || d > Far)
+                        continue;
+                    float area = h.Value;
+                    foreach (Vector2Int o in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+                        area += hidden.TryGetValue(h.Key + o, out float v) ? v : 0f;
+                    if (area / 5f < 0.7f)
+                        continue;
+                    closest = Mathf.Min(closest, d);
+                    if (ahead.x * h.Key.y - ahead.y * h.Key.x > 0f) left += Grid * Grid; else right += Grid * Grid;
+                }
+                say("   " + N(at.x) + "," + N(at.y) + ": cover left " + N(left) + " m2, right " + N(right) + " m2, nearest " + (closest < 90f ? N(closest) + " m" : "NONE"));
+                sumLeft += left;
+                sumRight += right;
+                count++;
+                if (left < 12f) noLeft++;
+                if (right < 12f) noRight++;
+                next += step;
+            }
+            walked += length;
+        }
+        say("cover along " + N(walked) + " m: left avg " + N(sumLeft / count) + " m2 (none at " + noLeft + " of " + count + "), right avg " + N(sumRight / count) + " m2 (none at " + noRight + " of " + count + ")");
+    }
+
+    private static readonly RaycastHit[] rayHits = new RaycastHit[48];
+
+    private static float Seen(Vector3 eye, Vector3 place, Vector3[] trunks, int solid, int foliage)
+    {
+        Vector3 to = place - eye;
+        to.y = 0f;
+        Vector3 along = Vector3.Cross(Vector3.up, to.normalized) * 1.2f, body = place + Vector3.up * 1.25f;
+        float sum = 0f;
+        foreach (Vector3 point in new[] { body + along + Vector3.up * 0.1f, body, body - along })
+        {
+            Vector3 ray = point - eye;
+            float length = ray.magnitude, visible = 1f;
+            foreach (Vector3 t in trunks)
+            {
+                Vector2 a = new Vector2(t.x - eye.x, t.z - eye.z), dir = new Vector2(ray.x, ray.z);
+                float k = Mathf.Clamp01(Vector2.Dot(a, dir) / dir.sqrMagnitude);
+                if ((a - dir * k).sqrMagnitude < t.y * t.y)
+                {
+                    visible = 0f;
+                    break;
+                }
+            }
+            if (visible > 0f)
+            {
+                int count = Physics.RaycastNonAlloc(eye, ray / length, rayHits, length, solid | foliage, QueryTriggerInteraction.Collide);
+                for (int i = 0; i < count && visible > 0f; i++)
+                {
+                    Collider c = rayHits[i].collider;
+                    if (c.GetComponentInParent<CharacterController>() != null || c.GetComponentInParent<UnityEngine.AI.NavMeshAgent>() != null)
+                        continue;
+                    if (((1 << c.gameObject.layer) & foliage) != 0)
+                    {
+                        BushProfile bush = c.GetComponentInParent<BushProfile>();
+                        visible *= 1f - (bush != null && bush.useOwnSightBlock ? bush.sightBlock : 0.5f);
+                    }
+                    else if (!c.isTrigger)
+                        visible = 0f;
+                }
+            }
+            sum += visible;
+        }
+        return sum / 3f;
+    }
+
     private static Transform Folder(Transform root, string name)
     {
         Transform t = root.Find(name);
@@ -1122,7 +1311,7 @@ public static class ScatterKit
         string folder = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "map");
         string[] at = a["at"].Split(',');
         TerrainData d = ScatterTerrain.FindTerrain(new Vector3(float.Parse(at[0], CultureInfo.InvariantCulture), 0f, float.Parse(at[1], CultureInfo.InvariantCulture))).terrainData;
-        string from = Path.Combine(folder, a.TryGetValue("restore", out string r) ? r : "paint.bin");
+        string from = Path.Combine(folder, a.TryGetValue("restore", out string r) ? r : a.TryGetValue("file", out string f) ? f : "paint.bin");
         using (BinaryReader b = new BinaryReader(File.OpenRead(from)))
         {
             int x0 = b.ReadInt32(), z0 = b.ReadInt32(), w = b.ReadInt32(), h = b.ReadInt32(), layers = b.ReadInt32();

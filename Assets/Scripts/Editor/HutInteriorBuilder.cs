@@ -188,7 +188,7 @@ public static class HutInteriorBuilder
             case "save": SaveInterior(Number(a, "hide", 35f), Text(a, "off", "")); break;
             default:
                 // MapAudit looks at the map and the presets, ScatterKit prepares things for Scatter.
-                if (!MapAudit.Run(command, a, Say) && !ScatterKit.Run(command, a, Say))
+                if (!MapAudit.Run(command, a, Say) && !ScatterKit.Run(command, a, Say) && !PlantKit.Run(command, a, Say))
                     Say("! unknown command " + command);
                 break;
         }

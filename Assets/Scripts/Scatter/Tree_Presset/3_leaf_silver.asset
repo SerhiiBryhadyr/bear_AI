@@ -1,0 +1,61 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 3_leaf_silver
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 7071179815006340281, guid: c50e77c8f6085403f803f78e44c37978, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.25
+    scaleRange: {x: 0.7802225, y: 1.1939769}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 6549934664785855313, guid: 5473e0f311d86469db1151f3bca85e44, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.25
+    scaleRange: {x: 0.7323767, y: 1.1207583}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 8741680380133191444, guid: 7538ff7aba84442a0a7213fe25492e78, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.25
+    scaleRange: {x: 0.84876686, y: 1.2988706}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 630334068231763147, guid: 427b840b330c045b39e35b38518bae77, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.25
+    scaleRange: {x: 1.0780183, y: 1.6496947}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  density: 3
+  treeClearance: 3
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

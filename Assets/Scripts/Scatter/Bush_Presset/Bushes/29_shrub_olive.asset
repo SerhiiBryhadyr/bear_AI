@@ -1,0 +1,34 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 29_shrub_olive
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 2156050523034849860, guid: 0cb2b0fdd9ea248f49c580cd12e6ceba, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.55
+    scaleRange: {x: 0.7757238, y: 1.292873}
+    alignToSlope: 0.3
+    sinkDepth: 0.05
+    maxBury: 0.6
+    maxSlope: 35
+  density: 6
+  treeClearance: 1.2
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

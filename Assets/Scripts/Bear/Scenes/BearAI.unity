@@ -1200,6 +1200,7 @@ MonoBehaviour:
   - 0.4
   turnTime: 0.25
   maxTurnSpeed: 240
+  maxOnTop: 120
   logBones: 1
 --- !u!114 &694889874
 MonoBehaviour:
@@ -1330,6 +1331,10 @@ MonoBehaviour:
   breathPause: {x: 0.6, y: 1.6}
   deepChance: 0.25
   breathLoop: {fileID: 8300000, guid: 24d867604a38240b0bc3bf62fa7d6bec, type: 3}
+  catchBreath: 1
+  catchBreaths: []
+  effortTime: 6
+  recoverTime: 14
   pant: {fileID: 8300000, guid: bfae991618ec04401b34ff5996b0e2d1, type: 3}
   afterRoars:
   - {fileID: 8300000, guid: 12f4d74bece2b4b7ba4dcd7c67e2c10d, type: 3}
@@ -1507,12 +1512,17 @@ MonoBehaviour:
   runAtItSeen: 1
   showWords: 0
   runSpeed: 9.5
-  sprintSpeed: 13
+  topSpeed: 11
   trotSpeed: 6
   sprintFrom: 15
   sprintUntil: 6
   speedUp: 5
-  huntAcceleration: 16
+  turnRate: 200
+  slowDown: 9
+  sharpTurnSpeed: 5
+  runHeadTurn: 50
+  runHeadSlower: 2
+  turnGrip: 11
   sideDistance: {x: 15, y: 23}
   behindDistance: {x: 14, y: 18}
   crossBehind: 14
@@ -1560,9 +1570,9 @@ MonoBehaviour:
   strikeAfter: {x: 9, y: 12}
   strikeFrom: {x: 15, y: 28}
   gazeInCharge: 0.25
-  veerTime: 1
-  lateTime: 0.6
-  veerSharpness: 12
+  veerPass: 5
+  latePass: 1.5
+  veerGrip: 10
   stareTime: 10
   stareMove: 10
   stopsToEnd: 3
@@ -2544,15 +2554,15 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 8831834322413210329, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       propertyPath: m_LocalPosition.x
-      value: 953.2
+      value: 770.24
       objectReference: {fileID: 0}
     - target: {fileID: 8831834322413210329, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       propertyPath: m_LocalPosition.y
-      value: 215.78
+      value: 224.957
       objectReference: {fileID: 0}
     - target: {fileID: 8831834322413210329, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 1403.95
+      value: 1328.53
       objectReference: {fileID: 0}
     - target: {fileID: 8831834322413210329, guid: cb33dd4ec2ebe48a0838fc8222317ffd, type: 3}
       propertyPath: m_LocalRotation.w

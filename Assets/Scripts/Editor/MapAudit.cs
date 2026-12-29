@@ -22,6 +22,8 @@ using Object = UnityEngine.Object;
 //   look at=x,y,z yaw= pitch= name=   a photo from a point of the world
 //   sheet in=a;b;c name=  models one by one in an empty studio: from the side
 //                        and from below (folders or files), two pictures each
+//   bear                 the real height of the bear: every clip is sampled in
+//                        Animation Mode (the pose comes back), skin measured
 // =====================================================================
 public static class MapAudit
 {
@@ -41,6 +43,7 @@ public static class MapAudit
             case "top": Photo(a, true); return true;
             case "look": Photo(a, false); return true;
             case "sheet": Sheet(a); return true;
+            case "bear": MeasureBear(); return true;
         }
         return false;
     }
@@ -454,6 +457,69 @@ public static class MapAudit
     private static string Short(string path)
     {
         return path.Replace("Assets/Scripts/Scatter/", "").Replace(".asset", "");
+    }
+
+    // ---------------------------------------------------------------
+    // How tall the bear really is: the skin, not the box of the model.
+    // Ten slices from the tail to the nose, the highest point of each.
+    // ---------------------------------------------------------------
+    private static void MeasureBear()
+    {
+        Animator bear = Object.FindObjectsOfType<Animator>(true).FirstOrDefault(x => x.runtimeAnimatorController != null && x.name.StartsWith("Bear"));
+        if (bear == null)
+        {
+            say("ERROR no bear in the open scenes");
+            return;
+        }
+        Transform root = bear.transform;
+        SkinnedMeshRenderer[] skins = bear.GetComponentsInChildren<SkinnedMeshRenderer>().Where(k => k.sharedMesh != null).ToArray();
+        say("BEAR " + PathOf(root) + " scale " + N(root.lossyScale.x) + ", skins " + string.Join(", ", skins.Select(k => k.name + " " + k.sharedMesh.vertexCount)));
+
+        Mesh baked = new Mesh();
+        AnimationMode.StartAnimationMode();
+        try
+        {
+            foreach (AnimationClip clip in bear.runtimeAnimatorController.animationClips.Where(c => c != null).Distinct().OrderBy(c => c.name))
+            {
+                const int slices = 10;
+                float[] average = new float[slices];
+                float top = 0f, topMin = float.MaxValue, length = 0f;
+                int frames = 12;
+                for (int f = 0; f < frames; f++)
+                {
+                    AnimationMode.BeginSampling();
+                    AnimationMode.SampleAnimationClip(root.gameObject, clip, clip.length * f / frames);
+                    AnimationMode.EndSampling();
+
+                    List<Vector3> skin = new List<Vector3>();
+                    foreach (SkinnedMeshRenderer k in skins)
+                    {
+                        k.BakeMesh(baked, true);
+                        Matrix4x4 toWorld = k.transform.localToWorldMatrix;
+                        foreach (Vector3 v in baked.vertices)
+                            skin.Add(Quaternion.Inverse(root.rotation) * (toWorld.MultiplyPoint3x4(v) - root.position));
+                    }
+                    float ground = skin.Min(v => v.y), back = skin.Min(v => v.z), nose = skin.Max(v => v.z);
+                    float[] high = new float[slices];
+                    foreach (Vector3 v in skin)
+                    {
+                        int s = Mathf.Clamp((int)((v.z - back) / (nose - back) * slices), 0, slices - 1);
+                        high[s] = Mathf.Max(high[s], v.y - ground);
+                    }
+                    for (int s = 0; s < slices; s++)
+                        average[s] += high[s] / frames;
+                    top = Mathf.Max(top, high.Max());
+                    topMin = Mathf.Min(topMin, high.Max());
+                    length = Mathf.Max(length, nose - back);
+                }
+                say("   " + clip.name + " | highest point " + N(topMin) + "-" + N(top) + " m, long " + N(length) + " | tail to nose: " + string.Join(" ", average.Select(N)));
+            }
+        }
+        finally
+        {
+            AnimationMode.StopAnimationMode();   // the pose comes back
+            Object.DestroyImmediate(baked);
+        }
     }
 
     private static string N(float f)

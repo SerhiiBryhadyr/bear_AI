@@ -1,0 +1,70 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 25_wild_medium
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 1263397639153907090, guid: c996dde1e3f06461aaab3070216252d0, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.45
+    scaleRange: {x: 0.7451447, y: 1.3575925}
+    alignToSlope: 0.3
+    sinkDepth: 0.03
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 8745426192934704000, guid: 5ff3dc963818e4b8d9f9a929e771c2d8, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.45
+    scaleRange: {x: 0.65705013, y: 1.1970913}
+    alignToSlope: 0.3
+    sinkDepth: 0.03
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 5595306608520521761, guid: 71a389dc1c7af45ed983cc6212b8a06e, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.45
+    scaleRange: {x: 0.7170655, y: 1.3064344}
+    alignToSlope: 0.3
+    sinkDepth: 0.03
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 5619597134112527156, guid: 7b0d811e2af184f309d0fe1ee8f5cefa, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.45
+    scaleRange: {x: 0.79982054, y: 1.4572073}
+    alignToSlope: 0.3
+    sinkDepth: 0.03
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 8118745083361390599, guid: 821e48452aadc42ee80a5b1a4d9d4b7a, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 0.45
+    scaleRange: {x: 0.7565668, y: 1.3784026}
+    alignToSlope: 0.3
+    sinkDepth: 0.03
+    maxBury: 0.6
+    maxSlope: 35
+  density: 8
+  treeClearance: 1.2
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

@@ -1,0 +1,52 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 7_beech
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 4576434783146648582, guid: bf94e50e5a4db4609837cc3dabf73fcd, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.5
+    scaleRange: {x: 0.70384616, y: 1.0884615}
+    alignToSlope: 0
+    sinkDepth: 0.15
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 6849205842937920494, guid: 9276bc3c8523b4639b3fd80e1c1799f9, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.5
+    scaleRange: {x: 0.7625, y: 1.1791667}
+    alignToSlope: 0
+    sinkDepth: 0.15
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 241457183998249184, guid: 13b868e1d5f7d413894fdcb7bb893d02, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.5
+    scaleRange: {x: 0.83181804, y: 1.2863634}
+    alignToSlope: 0
+    sinkDepth: 0.15
+    maxBury: 0.6
+    maxSlope: 35
+  density: 2.5
+  treeClearance: 3
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

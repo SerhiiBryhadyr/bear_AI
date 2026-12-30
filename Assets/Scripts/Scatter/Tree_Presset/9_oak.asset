@@ -1,0 +1,43 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 9_oak
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 8272113562209408841, guid: 8516af1c5a4ee44c5bb69856faba7970, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.75
+    scaleRange: {x: 0.675, y: 1.0916667}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 9203313312735152728, guid: b97c8a159d43145c68e2a1b45ce1224b, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 2.75
+    scaleRange: {x: 0.9000001, y: 1.4555557}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  density: 2
+  treeClearance: 3
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

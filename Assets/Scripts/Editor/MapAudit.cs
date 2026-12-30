@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 using UnityEditor;
+using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -22,6 +23,11 @@ using Object = UnityEngine.Object;
 //   look at=x,y,z yaw= pitch= name=   a photo from a point of the world
 //   sheet in=a;b;c name=  models one by one in an empty studio: from the side
 //                        and from below (folders or files), two pictures each
+//   frame_time at=x,z;x,z   how long one frame takes at a place (8 sides, the size of the
+//                        Game window, the draw distances of the game) with grass and without
+//   player_eyes          how high the camera of the player is above the ground
+//   build_size           what the last build consists of (Library/LastBuild.buildreport,
+//                        only read) and what the open scenes would add to it
 //   bear                 the real height of the bear: every clip is sampled in
 //                        Animation Mode (the pose comes back), skin measured
 // =====================================================================
@@ -44,8 +50,192 @@ public static class MapAudit
             case "look": Photo(a, false); return true;
             case "sheet": Sheet(a); return true;
             case "bear": MeasureBear(); return true;
+            case "build_size": BuildSize(); return true;
+            case "frame_time": FrameTime(a); return true;
+            case "player_eyes": PlayerEyes(); return true;
         }
         return false;
+    }
+
+    private static void PlayerEyes()
+    {
+        foreach (PlayerController p in Object.FindObjectsOfType<PlayerController>(true))
+        {
+            CharacterController body = p.GetComponent<CharacterController>();
+            Camera eyes = p.GetComponentInChildren<Camera>(true);
+            float feet = body.transform.TransformPoint(body.center - Vector3.up * body.height * 0.5f).y - body.skinWidth;
+            say("player " + p.name + " | scale " + p.transform.lossyScale.ToString("F2") + " | body " + N(body.height * p.transform.lossyScale.y) + " m | camera " + eyes.name + " " + N(eyes.transform.position.y - feet) + " m above the feet, field of view " + N(eyes.fieldOfView));
+            if (ScatterTerrain.SampleGround(p.transform.position, out float ground, out _))
+                say("   now the feet are " + N(feet - ground) + " m above the ground, the camera " + N(eyes.transform.position.y - ground) + " m");
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Frame time without Play: only to compare places and versions with each other.
+    // ---------------------------------------------------------------
+    private static void FrameTime(Dictionary<string, string> a)
+    {
+        GameObject go = new GameObject("_AuditCamera") { hideFlags = HideFlags.HideAndDontSave };
+        RenderTexture target = new RenderTexture(1854, 1183, 24, RenderTextureFormat.DefaultHDR) { antiAliasing = 2 };
+        RenderTexture before = RenderTexture.active;
+        Texture2D dot = new Texture2D(1, 1, TextureFormat.RGBAHalf, false);
+        Terrain[] ground = Terrain.activeTerrains;
+        float[] density = ground.Select(t => t.detailObjectDensity).ToArray();
+        try
+        {
+            Camera camera = go.AddComponent<Camera>();
+            camera.targetTexture = target;
+            camera.fieldOfView = 60f;
+            camera.nearClipPlane = 0.1f;
+            camera.farClipPlane = 230f;
+            float[] far = new float[32];
+            far[LayerMask.NameToLayer("Foliage")] = 150f;
+            camera.layerCullDistances = far;
+            camera.layerCullSpherical = true;
+            foreach (string place in a["at"].Split(';'))
+            {
+                float[] at = Numbers(place);
+                Vector3 p = new Vector3(at[0], 0f, at[1]);
+                ScatterTerrain.SampleGround(p, out float y, out _);
+                p.y = y + 1.75f;
+                string line = "   " + place.Trim();
+                foreach (bool grass in new[] { true, false })
+                {
+                    for (int i = 0; i < ground.Length; i++)
+                        ground[i].detailObjectDensity = grass ? density[i] : 0f;
+                    double sum = 0, worst = 0;
+                    for (int side = 0; side < 8; side++)
+                    {
+                        camera.transform.SetPositionAndRotation(p, Quaternion.Euler(3f, side * 45f, 0f));
+                        System.Diagnostics.Stopwatch clock = new System.Diagnostics.Stopwatch();
+                        for (int frame = 0; frame < 9; frame++)
+                        {
+                            if (frame == 5)
+                                clock.Start();
+                            camera.Render();
+                            RenderTexture.active = target;
+                            dot.ReadPixels(new Rect(0, 0, 1, 1), 0, 0);              // waits for the graphics chip
+                        }
+                        double ms = clock.Elapsed.TotalMilliseconds / 4.0;
+                        sum += ms / 8.0;
+                        worst = Math.Max(worst, ms);
+                    }
+                    line += (grass ? " | with grass " : " | without ") + sum.ToString("0.0", CultureInfo.InvariantCulture) + " ms (worst side " + worst.ToString("0.0", CultureInfo.InvariantCulture) + ")";
+                }
+                say(line);
+            }
+        }
+        finally
+        {
+            for (int i = 0; i < ground.Length; i++)
+                ground[i].detailObjectDensity = density[i];
+            RenderTexture.active = before;
+            Object.DestroyImmediate(go);
+            Object.DestroyImmediate(target);
+            Object.DestroyImmediate(dot);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // The size of the build.
+    // ---------------------------------------------------------------
+    private static void BuildSize()
+    {
+        BuildReport report = UnityEditorInternal.InternalEditorUtility.LoadSerializedFileAndForget("Library/LastBuild.buildreport").OfType<BuildReport>().First();
+        BuildSummary sum = report.summary;
+        say("BUILD " + sum.buildEndedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm") + " | " + sum.platform + " | " + Mb(sum.totalSize) + " | options " + sum.options + " | " + sum.outputPath);
+        foreach (BuildFile f in report.GetFiles().OrderByDescending(f => f.size).Take(12))
+            say("   file " + System.IO.Path.GetFileName(f.path) + " | " + f.role + " | " + Mb(f.size));
+
+        Dictionary<string, ulong> assets = new Dictionary<string, ulong>(), types = new Dictionary<string, ulong>(), folders = new Dictionary<string, ulong>(), kinds = new Dictionary<string, ulong>();
+        foreach (PackedAssets pack in report.packedAssets)
+            foreach (PackedAssetInfo c in pack.contents)
+            {
+                string path = c.sourceAssetPath == "" ? "(no path)" : c.sourceAssetPath;
+                Add(types, c.type.Name, c.packedSize);
+                Add(assets, path, c.packedSize);
+                string[] p = path.Split('/');
+                Add(folders, string.Join("/", p.Take(Mathf.Min(p.Length - 1, 4))), c.packedSize);
+                if (c.type == typeof(Texture2D))
+                    Add(kinds, "." + p[p.Length - 1].Split('.').Last().ToLowerInvariant(), c.packedSize);
+            }
+        foreach (KeyValuePair<string, ulong> t in types.OrderByDescending(t => t.Value).Take(10))
+            say("   type " + t.Key + " | " + Mb(t.Value));
+        foreach (KeyValuePair<string, ulong> t in folders.OrderByDescending(t => t.Value).Take(40))
+            say("   folder " + t.Key + " | " + Mb(t.Value));
+        foreach (KeyValuePair<string, ulong> t in assets.OrderByDescending(t => t.Value).Take(90))
+        {
+            Texture2D x = AssetDatabase.LoadAssetAtPath<Texture2D>(t.Key);
+            say("   asset " + t.Key + " | " + Mb(t.Value) + (x != null ? " | " + x.width + "x" + x.height + " " + x.format : ""));
+        }
+        if (true)
+        {
+            // Textures by size: how much is in the 4K and 2K ones.
+            Dictionary<string, ulong> bySide = new Dictionary<string, ulong>();
+            Dictionary<string, int> many = new Dictionary<string, int>();
+            foreach (KeyValuePair<string, ulong> t in assets)
+            {
+                Texture2D x = AssetDatabase.LoadAssetAtPath<Texture2D>(t.Key);
+                if (x == null)
+                    continue;
+                string key = Mathf.Max(x.width, x.height) + " " + x.format;
+                Add(bySide, key, t.Value);
+                many[key] = (many.TryGetValue(key, out int m) ? m : 0) + 1;
+            }
+            foreach (KeyValuePair<string, ulong> t in bySide.OrderByDescending(t => t.Value).Take(20))
+                say("   textures " + t.Key + " | " + many[t.Key] + " | " + Mb(t.Value));
+        }
+
+        // What the open scenes use now and the last build did not have.
+        System.Reflection.MethodInfo stored = typeof(EditorWindow).Assembly.GetType("UnityEditor.TextureUtil").GetMethod("GetStorageMemorySizeLong", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        List<Object> roots = new List<Object>();
+        for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+            roots.AddRange(UnityEngine.SceneManagement.SceneManager.GetSceneAt(i).GetRootGameObjects());
+        Dictionary<string, ulong> fresh = new Dictionary<string, ulong>(), freshFolders = new Dictionary<string, ulong>();
+        ulong textures = 0, meshes = 0, all = 0;
+        foreach (Object o in EditorUtility.CollectDependencies(roots.ToArray()))
+        {
+            Texture2D t = o as Texture2D;
+            Mesh m = o as Mesh;
+            if (t == null && m == null)
+                continue;
+            string path = AssetDatabase.GetAssetPath(o);
+            if (!path.StartsWith("Assets/"))
+                continue;
+            ulong size = t != null ? (ulong)(long)stored.Invoke(null, new object[] { t }) : MeshSize(m);
+            all += size;
+            if (assets.ContainsKey(path))
+                continue;
+            if (t != null) textures += size; else meshes += size;
+            Add(fresh, path, size);
+            string[] p = path.Split('/');
+            Add(freshFolders, string.Join("/", p.Take(Mathf.Min(p.Length - 1, 5))), size);
+        }
+        say("NOW the open scenes use textures and meshes: " + Mb(all) + " | not in the last build: textures " + Mb(textures) + ", meshes " + Mb(meshes));
+        foreach (KeyValuePair<string, ulong> t in freshFolders.OrderByDescending(t => t.Value).Take(25))
+            say("   new folder " + t.Key + " | " + Mb(t.Value));
+        foreach (KeyValuePair<string, ulong> t in fresh.OrderByDescending(t => t.Value).Take(30))
+            say("   new " + t.Key + " | " + Mb(t.Value));
+    }
+
+    private static void Add(Dictionary<string, ulong> d, string key, ulong v)
+    {
+        d[key] = (d.TryGetValue(key, out ulong old) ? old : 0) + v;
+    }
+
+    private static string Mb(ulong bytes)
+    {
+        return (bytes / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+    }
+
+    private static ulong MeshSize(Mesh m)
+    {
+        ulong size = 0;
+        for (int i = 0; i < m.vertexBufferCount; i++)
+            size += (ulong)m.vertexCount * (ulong)m.GetVertexBufferStride(i);
+        for (int i = 0; i < m.subMeshCount; i++)
+            size += m.GetIndexCount(i) * (m.indexFormat == UnityEngine.Rendering.IndexFormat.UInt16 ? 2u : 4u);
+        return size;
     }
 
     // ---------------------------------------------------------------
@@ -317,6 +507,7 @@ public static class MapAudit
         RenderTexture target = new RenderTexture(w, h, 24, RenderTextureFormat.ARGB32) { antiAliasing = 4 };
         RenderTexture before = RenderTexture.active;
         bool fog = RenderSettings.fog;
+        GameObject stick = null;
         try
         {
             Unsupported.SetRenderSettingsUseFogNoDirty(false);
@@ -350,6 +541,24 @@ public static class MapAudit
                     p.y = ground + at[1];                   // small y - above the ground
                 camera.transform.SetPositionAndRotation(p, Quaternion.Euler(a.ContainsKey("pitch") ? Numbers(a["pitch"])[0] : 5f, a.ContainsKey("yaw") ? Numbers(a["yaw"])[0] : 0f, 0f));
             }
+            if (a.ContainsKey("fov"))
+                camera.fieldOfView = Numbers(a["fov"])[0];
+            if (a.ContainsKey("stick"))
+            {
+                // A stick of one metre with marks of 10 cm: to see how tall the grass and the flowers are.
+                float[] s = Numbers(a["stick"]);
+                ScatterTerrain.SampleGround(new Vector3(s[0], 0f, s[1]), out float foot, out _);
+                stick = new GameObject("_AuditStick") { hideFlags = HideFlags.HideAndDontSave };
+                for (int i = 0; i < 10; i++)
+                {
+                    GameObject part = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                    part.hideFlags = HideFlags.HideAndDontSave;
+                    part.transform.SetParent(stick.transform, false);
+                    part.transform.position = new Vector3(s[0], foot + 0.05f + i * 0.1f, s[1]);
+                    part.transform.localScale = new Vector3(0.025f, 0.1f, 0.025f);
+                    part.GetComponent<Renderer>().sharedMaterial = new Material(Shader.Find("Universal Render Pipeline/Unlit")) { color = i % 2 == 0 ? new Color(0.9f, 0.05f, 0.05f) : Color.white, hideFlags = HideFlags.HideAndDontSave };
+                }
+            }
             camera.Render();
             RenderTexture.active = target;
             Texture2D picture = new Texture2D(w, h, TextureFormat.RGB24, false);
@@ -368,6 +577,8 @@ public static class MapAudit
             Object.DestroyImmediate(go);
             Object.DestroyImmediate(sunObject);
             Object.DestroyImmediate(target);
+            if (stick != null)
+                Object.DestroyImmediate(stick);
         }
     }
 

@@ -16,13 +16,13 @@ MonoBehaviour:
   - prefab: {fileID: 8175839560212723836, guid: 407b565f78edf4d1d8e9cb15ef392869, type: 3}
     weight: 1
     fitMode: 0
-    footprintRadius: 1.3
+    footprintRadius: 1.7
     scaleRange: {x: 1.4582283, y: 1.7174689}
     alignToSlope: 0.3
     sinkDepth: 0.05
     maxBury: 0.6
     maxSlope: 35
-  density: 6
+  density: 5
   treeClearance: 1.2
   avoidColliders: 1
   obstacleLayers:

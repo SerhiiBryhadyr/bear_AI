@@ -1,0 +1,97 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b77ba38a8e1c4467ac031ba56982921, type: 3}
+  m_Name: 11_scots_pine
+  m_EditorClassIdentifier: 
+  items:
+  - prefab: {fileID: 7497470818445167824, guid: db387341107ca47e6b39257b0ff185ac, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.776923, y: 1.2384615}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 352736264444825760, guid: 9623b0acb3a0f43f1a60f14c9b769dcc, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.7214286, y: 1.15}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 1101153165913850283, guid: 85abc7cd6c4514b358011c9e4824a616, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.84166676, y: 1.3416668}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 5411324195696888634, guid: e997d1e40ac414b78a55a023c9b2db33, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.77692294, y: 1.2384614}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 9027386511663563314, guid: 5c3802cb93e5440cda4bcc91db9bd0ee, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.7214284, y: 1.1499997}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 1410603588914400973, guid: e881d8427ffe74e508ab644a03c702d5, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.84166664, y: 1.3416667}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 6436651075046309395, guid: b8e820254301a4c9fa0ea86fd92bb693, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.77692306, y: 1.2384615}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  - prefab: {fileID: 3342015808002422398, guid: c63fc7d9b3400466880095d088af8877, type: 3}
+    weight: 1
+    fitMode: 0
+    footprintRadius: 1.9
+    scaleRange: {x: 0.84166676, y: 1.3416668}
+    alignToSlope: 0
+    sinkDepth: 0.1
+    maxBury: 0.6
+    maxSlope: 35
+  density: 4
+  treeClearance: 3
+  avoidColliders: 1
+  obstacleLayers:
+    serializedVersion: 2
+    m_Bits: 4294967295
+  avoidOtherZones: 1
+  avoidPathLayer: 1
+  pathLayer: {fileID: 8574412962073106934, guid: 09f426da0e4cb4900887c52d1b681f9a, type: 2}
+  pathThreshold: 0.3

@@ -16,15 +16,25 @@ using Object = UnityEngine.Object;
 // Editor only. Commands come through HutInteriorBuilder (command.txt):
 //   plant_facts in=path        what is inside a model: parts, sizes, materials
 //   plant_tex only=a;b         copies prepared textures (Hut/tex/plants) into the kit
-//   plant_source               moves the downloaded folders into Source
+//   plant_source               moves the downloaded folders into Source, marks their normal maps
 //   plant_make only=a;b        builds the prefabs of the table Plants(); without "only"
 //                        also removes prefabs and meshes of the kit that left the table
-//   plant_presets              Scatter presets for them (Bushes, Background, Tree_Presset, Grass_Presset)
+//   plant_low name= | low= | high= | presets=   a flower that is too tall: groups, scene, grass
+//   plant_vary name= | by=1.5 | part=0.5 | below=0.205 | low= | high= | presets=   a part of the small ones grows
+//   plant_grass from= | size=  how much of every terrain cell is under grass (Hut/map/grass.*)
+//   plant_cost at=x,z;x,z      triangles of the grass around a place, by kinds
+//   plant_thin kind=SC_a | by=0.4   less of one kind of grass on all terrains (what is planted now)
+//   menu item=Tools/...        presses a menu
+//   plant_clean                removes what left the table
+//   plant_presets only=a;b     Scatter presets for them (Bushes, Background, Tree_Presset, Grass_Presset);
+//                        without "only" makes the missing ones and leaves the rest as the user tuned them
 //   plant_hide in=a;b size=    how much a plant of this height hides and up to what height
 //                        (8 sides); write=1 - puts the number on the prefab (BushProfile)
 //   plant_sheet in=a;b size= lod= cols= sun=   photos: from two sides, from the player's eye, from above
 //
-// The kit is Flora/Foliage/Bushes_29.12: 1_Best (near the paths),
+// Trees live in Flora/Trees/<name of the tree>: the prefabs, Materials,
+// Textures and Meshes of that tree; the downloads - Flora/Trees/Source.
+// The bushes are in Flora/Foliage/Bushes_29.12: 1_Best (near the paths),
 // 2_Background (far from the player), 3_Ground (low plants), 4_Trees,
 // Meshes, Materials, Textures, Source (the downloads, not used by the game).
 //
@@ -36,6 +46,7 @@ public static class PlantKit
 {
     private const string Base = "Assets/BaseFolder/";
     private const string Kit = Base + "Flora/Foliage/Bushes_29.12";
+    private const string Trees = Base + "Flora/Trees";
 
     private static Action<string> say;
 
@@ -51,7 +62,14 @@ public static class PlantKit
             case "plant_sheet": Sheet(a); return true;
             case "plant_hide": Hide(a); return true;
             case "plant_source": Source(); return true;
-            case "plant_presets": MakePresets(); return true;
+            case "plant_low": Low(a); return true;
+            case "plant_vary": Vary(a); return true;
+            case "plant_grass": GrassMap(a); return true;
+            case "plant_cost": GrassCost(a); return true;
+            case "plant_thin": ThinGrass(a); return true;
+            case "menu": EditorApplication.ExecuteMenuItem(a["item"]); say("menu " + a["item"]); return true;
+            case "plant_clean": Clean(); AssetDatabase.SaveAssets(); return true;
+            case "plant_presets": wanted = a.ContainsKey("only") ? a["only"].Split(';').Select(t => t.Trim()).ToArray() : null; MakePresets(); return true;
         }
         return false;
     }
@@ -72,6 +90,10 @@ public static class PlantKit
         public float[] ends = { 0.35f, 0.12f, 0.014f };
         public float sight = -1f;                   // how much of the view it takes; below zero - no trigger
         public float trunk = 0f;                    // radius of a solid trunk (trees), metres
+        public string[] lower;                      // files with the lighter levels
+        public float under = 0f;                    // metres of the trunk that go into the ground
+        public bool solid = false;                  // the whole mesh is solid (a log)
+        public string was;                          // old name of the prefab
         public bool trim = false;                   // cut the bare twigs that stick out of the leaves
         public int light = 0;                       // how many of the first levels to throw away
     }
@@ -112,7 +134,7 @@ public static class PlantKit
                 {
                     name = "Bush_Wild_" + char.ToUpper(kind[0]) + kind.Substring(1) + "_" + i, folder = kind == "small" ? "3_Ground" : "1_Best",
                     source = S + "bush-models-pack-gameready-lods/source/Bush models pack.fbx", parts = new[] { new[] { node + "_LOD0" }, new[] { node + "_LOD1" }, new[] { node + "_LOD2" } },
-                    skins = wild, round = 0.7f, sight = kind == "big" ? 0.8f : kind == "medium" ? 0.55f : -1f
+                    skins = wild, round = 0.7f, sight = kind == "big" ? 0.65f : kind == "medium" ? 0.55f : -1f
                 });
             }
 
@@ -120,7 +142,7 @@ public static class PlantKit
         foreach (string season in new[] { "summer", "spring" })
             all.Add(new Plant
             {
-                name = "Bush_Round_" + (season == "summer" ? "Dark" : "Light"), folder = "1_Best", source = S + "Bush_Hero/Bush_Hero.fbx", height = 2f, round = 0.4f, sight = 0.85f,
+                name = "Bush_Round_" + (season == "summer" ? "Dark" : "Light"), folder = "1_Best", source = S + "Bush_Hero/Bush_Hero.fbx", height = 2f, round = 0.4f, sight = 0.8f,
                 skins = new Dictionary<string, Skin>
                 {
                     { "Large_Cluster_spring_Mat", new Skin("Bush_Round_" + season, 0f, 0.5f, 0.5f, 0.5f) }, { "Large_Cluster_summer_Mat", new Skin("Bush_Round_" + season, 0f, 0.5f, 0.5f, 0.5f) },
@@ -134,7 +156,7 @@ public static class PlantKit
         // 3. Dwarf horse chestnut (PlantCatalog).
         all.Add(new Plant
         {
-            name = "Chestnut_Young", folder = "1_Best", source = S + "Aesculus pavia HD_Standard no flower mat 0/Aesculus pavia HD_Standard no flower mat 0_LOD0.fbx", height = 1.9f, round = 0.3f, sight = 0.75f,
+            name = "Chestnut_Young", folder = "1_Best", source = S + "Aesculus pavia HD_Standard no flower mat 0/Aesculus pavia HD_Standard no flower mat 0_LOD0.fbx", height = 1.9f, round = 0.3f, sight = 0.7f,
             skins = new Dictionary<string, Skin>
             {
                 { "Aesculus x carnea leaf 02", new Skin("Chestnut_leaf", 0f, 0f, 0.5f) }, { "Aesculus pav  leaf 03", new Skin("Chestnut_leaf", 0.5f, 0f, 0.5f) },
@@ -144,7 +166,7 @@ public static class PlantKit
         });
 
         // 4. Bush (7thFlare).
-        all.Add(new Plant { name = "Bush_Broad", folder = "1_Best", source = S + "bush/source/Safcom__BUSHES.fbx", height = 1.6f, round = 0.5f, sight = 0.85f, skins = new Dictionary<string, Skin> { { "Leaves", new Skin("Bush_Broad") } }, thin = new[] { Thin(1f, 2, 1.35f), Thin(1f, 5, 2f) } });
+        all.Add(new Plant { name = "Bush_Broad", folder = "1_Best", source = S + "bush/source/Safcom__BUSHES.fbx", height = 1.6f, round = 0.5f, sight = 0.95f, skins = new Dictionary<string, Skin> { { "Leaves", new Skin("Bush_Broad") } }, thin = new[] { Thin(1f, 2, 1.35f), Thin(1f, 5, 2f) } });
 
         // 5. Bushes | Low Poly (Tangguh2107): a photo of a bush on many cards.
         for (int i = 1; i <= 4; i++)
@@ -153,7 +175,7 @@ public static class PlantKit
         // 6. GameReady Bush (abhayexe): autumn.
         all.Add(new Plant
         {
-            name = "Bush_Autumn", folder = "1_Best", trim = true, source = S + "gameready_bush/scene.gltf", height = 2.4f, round = 0.4f, sight = 0.75f,
+            name = "Bush_Autumn", folder = "1_Best", trim = true, source = S + "gameready_bush/scene.gltf", height = 2.4f, round = 0.4f, sight = 0.9f,
             skins = new Dictionary<string, Skin> { { "leaves", new Skin("Bush_Autumn") }, { "branches", new Skin("Bush_Autumn_bark") } },
             thin = new[] { Thin(1f, 3, 1.5f, 1f), Thin(1f, 8, 2.1f, 0f), Thin(1f, 20, 2.9f, 0f) }, light = 1, ends = new[] { 0.35f, 0.12f, 0.014f }
         });
@@ -194,9 +216,9 @@ public static class PlantKit
         }
         int[] first = { 4, 11, 18, 25, 32, 39, 46, 53, 60, 67, 74, 81 };
         for (int i = 0; i < 12; i++)
-            all.Add(new Plant { name = "Leaf_Tree_" + "ABC"[i / 4] + (i % 4 + 1), folder = "4_Trees", source = K, parts = new[] { Objects(first[i], first[i] + 5) }, round = 0.7f, skins = leaves, ends = new[] { 0.02f }, trunk = 0.16f });
+            all.Add(new Plant { name = "Leaf_Tree_" + "ABC"[i / 4] + (i % 4 + 1), folder = "Trees/Broadleaf", source = K, parts = new[] { Objects(first[i], first[i] + 5) }, round = 0.7f, skins = leaves, ends = new[] { 0.02f }, trunk = 0.16f });
         all.Add(new Plant { name = "Leaf_Tree_Small", folder = "2_Background", source = K, parts = new[] { Objects(115, 120) }, round = 0.7f, skins = leaves, ends = new[] { 0.014f }, sight = 0.7f });
-        all.Add(new Plant { name = "Hedge_Wild", folder = "2_Background", source = K, parts = new[] { Objects(88, 91) }, round = 0.7f, skins = leaves, ends = new[] { 0.014f }, sight = 0.7f });
+        all.Add(new Plant { name = "Hedge_Wild", folder = "2_Background", source = K, parts = new[] { Objects(88, 91) }, round = 0.7f, skins = leaves, ends = new[] { 0.014f }, sight = 0.95f });
         all.Add(new Plant { name = "Shrub_Low_1", folder = "1_Best", source = K, parts = new[] { Objects(93, 97) }, round = 0.7f, skins = leaves, ends = new[] { 0.02f }, sight = 0.6f });
         all.Add(new Plant { name = "Shrub_Low_2", folder = "1_Best", source = K, parts = new[] { Objects(105, 108) }, round = 0.7f, skins = leaves, ends = new[] { 0.02f }, sight = 0.6f });
         all.Add(new Plant { name = "Shrub_Low_3", folder = "1_Best", source = K, parts = new[] { Objects(110, 113) }, round = 0.7f, skins = leaves, ends = new[] { 0.02f }, sight = 0.6f });
@@ -207,7 +229,7 @@ public static class PlantKit
         for (int i = 0; i < twigs.Length; i++)
             needles[twigs[i]] = new Skin("Spruce", i % 4 * 0.25f, i < 4 ? 0.5f : 0f, 0.25f, 0.5f);
         const string P = S + "spruce_trees/scene.gltf";
-        all.Add(new Plant { name = "Spruce_Low", folder = "4_Trees", source = P, parts = new[] { Objects(8, 174) }, height = 9f, round = 0.5f, skins = needles, ends = new[] { 0.02f }, trunk = 0.2f });
+        all.Add(new Plant { name = "Spruce_A", was = "Spruce_Low", folder = "Trees/Spruce", source = P, parts = new[] { Objects(8, 174) }, height = 9f, round = 0.5f, skins = needles, ends = new[] { 0.02f }, trunk = 0.2f });
         all.Add(new Plant { name = "Spruce_Young", folder = "1_Best", source = P, parts = new[] { Objects(8, 174) }, height = 2.4f, round = 0.5f, skins = needles, ends = new[] { 0.014f }, sight = 0.7f });
         all.Add(new Plant { name = "Spruce_Sprout_1", folder = "2_Background", source = P, parts = new[] { new[] { "Object_4" } }, height = 1.2f, round = 0.7f, skins = needles, ends = new[] { 0.02f } });
         all.Add(new Plant { name = "Spruce_Sprout_2", folder = "2_Background", source = P, parts = new[] { new[] { "Object_6" } }, height = 1.2f, round = 0.7f, skins = needles, ends = new[] { 0.02f } });
@@ -216,8 +238,85 @@ public static class PlantKit
         Dictionary<string, Skin> locust = new Dictionary<string, Skin> { { "foliage", new Skin("Locust") }, { "Tree_Bark", new Skin("Locust_bark") } };
         string[][] trees = { new[] { "Object_4", "Object_6" }, new[] { "Object_8", "Object_10" }, new[] { "Object_12", "Object_14" } };
         for (int i = 0; i < 3; i++)
-            all.Add(new Plant { name = "Locust_" + (i + 1), folder = "4_Trees", source = S + "locust_tree_pack/scene.gltf", parts = new[] { trees[i] }, height = new[] { 6f, 7.5f, 8.5f }[i], round = 0.5f, skins = locust, trunk = 0.14f, thin = new[] { Thin(0.5f, 1, 1f, 0.5f), Thin(0.3f, 2, 1.4f, 0.2f) }, ends = new[] { 0.4f, 0.15f, 0.02f } });
+            all.Add(new Plant { name = "Locust_" + (i + 1), folder = "Trees/Locust", source = S + "locust_tree_pack/scene.gltf", parts = new[] { trees[i] }, height = new[] { 6f, 7.5f, 8.5f }[i], round = 0.5f, skins = locust, trunk = 0.14f, thin = new[] { Thin(0.5f, 1, 1f, 0.5f), Thin(0.3f, 2, 1.4f, 0.2f) }, ends = new[] { 0.4f, 0.15f, 0.02f } });
+        AddTrees(all);
         return all;
+    }
+
+    // Trees_30.29.
+    private static void AddTrees(List<Plant> all)
+    {
+        const string X = "Flora/Trees/Source/Trees_30.29/";
+        MeshThinner.Level[] two = { Thin(0.5f, 1, 1f, 0.85f, 2, 0.5f), Thin(0.3f, 2, 1.4f, 0.6f, 2, 0.3f) };
+        float[] far = { 0.4f, 0.15f, 0.015f };
+
+        // Beech Trees FREE (LadyLionStudios) and Beech tree (evolveduk).
+        Dictionary<string, Skin> beech = new Dictionary<string, Skin>
+        {
+            { "ewgewrgrwelkogw4reoitg34jn", new Skin("Beech_leaf") }, { "rthrthrtjhgre5biureg5b4u9g", new Skin("Beech_twig") },
+            { "vrwsfgrwegrewlkoiferuifhuihf4", new Skin("Beech_bark_moss") }, { "rgrgrheoihewoieeee", new Skin("Beech_bark") }
+        };
+        for (int i = 0; i < 3; i++)
+            all.Add(new Plant { name = "Beech_" + (i + 1), folder = "Trees/Beech", source = X + "beech_trees_free_low_poly/scene.gltf", parts = new[] { Objects(12 + i * 4, 14 + i * 4) }, height = new[] { 13f, 12f, 11f }[i], round = 0.6f, skins = beech, trunk = 0.25f, trim = i == 1, thin = two, ends = far });
+        all.Add(new Plant { name = "Beech_Slim", folder = "Trees/Beech", source = X + "beech/beech.fbx", height = 10f, round = 0.6f, trunk = 0.2f, thin = two, ends = far, skins = new Dictionary<string, Skin> { { "Tree_0Mat", new Skin("Beech_slim_bark") }, { "Tree_1Mat", new Skin("Beech_slim_leaf") } } });
+
+        // oak trees (bumstrum).
+        Dictionary<string, Skin> oak = new Dictionary<string, Skin> { { "bark1", new Skin("Oak_bark") }, { "leaf1", new Skin("Oak_leaf") } };
+        string[] oaks = { "treelarge", "Treemedium", "Treesmall" }, sizes = { "Large", "Medium", "Small" };
+        for (int i = 0; i < 3; i++)
+            all.Add(new Plant { name = "Oak_" + sizes[i], folder = "Trees/Oak", source = X + "oak-trees/source/oaktrees.fbx", parts = new[] { new[] { "@" + oaks[i] } }, height = new[] { 12f, 9f, 5.5f }[i], round = 0.6f, skins = oak, trunk = 0.25f, thin = two, ends = far });
+
+        // Scots Pine Trees Set (c3posw01); number 8 has no needles.
+        Dictionary<string, Skin> scots = new Dictionary<string, Skin> { { "Mat_Trunk", new Skin("Scots_Pine_bark") }, { "Mat_Foliage_1", new Skin("Scots_Pine_needles", 0f, 0f, 0.5f) }, { "Material #28", new Skin("Scots_Pine_needles", 0.5f, 0f, 0.5f) } };
+        for (int i = 1; i <= 9; i++)
+            all.Add(new Plant { name = i == 8 ? "Dead_Scots_Pine" : "Scots_Pine_" + i, folder = i == 8 ? "Trees/Dead_Trees" : "Trees/Scots_Pine", source = X + "scots-pine-trees-set/source/1234.fbx", parts = new[] { new[] { i + "_Brunch", i + "_Foliage_mat1", i + "_Foliage_mat2", i + "_Trunk" } }, height = i == 8 ? 9f : 12f + i % 3, round = 0.4f, skins = scots, trunk = 0.2f, thin = two, ends = far });
+
+        // Pine Tree [Game-ready] (Wenedi) - looks like an ordinary spruce.
+        all.Add(new Plant { name = "Spruce_B", folder = "Trees/Spruce", source = X + "pine-tree-game-ready/source/Tree_test.fbx", height = 9f, round = 0.4f, trunk = 0.2f, ends = new[] { 0.12f, 0.015f }, thin = new[] { Thin(1f, 2, 1.35f, 1f) }, skins = new Dictionary<string, Skin> { { "M_TreeAtlas", new Skin("Spruce_B_needles") }, { "Trunk", new Skin("Spruce_B_bark") } } });
+
+        // Fir tree (intice184), with its own lighter level.
+        all.Add(new Plant { name = "Fir_A", folder = "Trees/Fir", source = X + "Fir/SM_Fir.fbx", lower = new[] { X + "Fir/SM_Fir_.fbx" }, height = 12f, under = 1.4f, round = 0.4f, trunk = 0.25f, thin = new[] { Thin(0.5f, 3, 1.6f, 0.6f, 2, 0.4f) }, ends = far, skins = new Dictionary<string, Skin> { { "M_Branch.007", new Skin("Fir_needles") }, { "M_Bark.007", new Skin("Fir_bark") } } });
+
+        // Coniferous Forest Assets Pack (dariiiii): thick bark branches, lighter from the start.
+        Dictionary<string, Skin> pack = new Dictionary<string, Skin>();
+        foreach (string n in new[] { "", ".001", ".002", ".003" })
+        {
+            pack["BarkMat" + n] = new Skin("Forest_Pine_bark");
+            pack["BranchMat" + n] = new Skin("Forest_Pine_needles");
+        }
+        MeshThinner.Level[] three = { Thin(1f, 1, 1f, 0.9f, 2, 0.4f), Thin(1f, 2, 1.35f, 0.7f, 2, 0.25f), Thin(1f, 3, 1.7f, 0.5f, 2, 0.15f) };
+        const string C = X + "coniferous_forest_assets_pack/scene.gltf";
+        all.Add(new Plant { name = "Forest_Pine", folder = "Trees/Forest_Pine", source = C, parts = new[] { Objects(7, 8) }, height = 15f, round = 0.4f, skins = pack, trunk = 0.3f, thin = three, light = 1, ends = far });
+        all.Add(new Plant { name = "Fir_Forest", folder = "Trees/Fir", source = C, parts = new[] { Objects(4, 5) }, height = 14f, round = 0.4f, skins = pack, trunk = 0.3f, thin = three, light = 1, ends = far });
+        all.Add(new Plant { name = "Fir_Noble", folder = "Trees/Fir", source = C, parts = new[] { Objects(10, 11) }, height = 7f, round = 0.4f, skins = pack, trunk = 0.2f, thin = three, light = 1, ends = far });
+        all.Add(new Plant { name = "Fir_Sapling", folder = "Trees/Fir", source = C, parts = new[] { Objects(16, 17) }, height = 3f, round = 0.4f, skins = pack, trunk = 0.08f, thin = new[] { Thin(1f, 2, 1.35f, 0.3f, 2, 0.3f) }, ends = new[] { 0.15f, 0.015f } });
+        all.Add(new Plant { name = "Fir_Shrub", folder = "Trees/Fir", source = C, parts = new[] { Objects(13, 14) }, height = 5f, round = 0.5f, skins = pack, thin = three, light = 1, ends = far, sight = 0.7f });
+        all.Add(new Plant { name = "Dead_Tree_A", folder = "Trees/Dead_Trees", source = C, parts = new[] { Objects(21, 21) }, height = 13f, skins = pack, trunk = 0.3f, thin = new[] { Thin(1f, 1, 1f, 0.6f, 2, 0.4f) }, ends = new[] { 0.2f, 0.015f } });
+        all.Add(new Plant { name = "Dead_Tree_B", folder = "Trees/Dead_Trees", source = C, parts = new[] { Objects(23, 23) }, height = 8.5f, skins = pack, trunk = 0.3f, ends = new[] { 0.015f } });
+        all.Add(new Plant { name = "Dead_Log", folder = "Trees/Dead_Trees", source = C, parts = new[] { Objects(19, 19) }, skins = pack, solid = true, ends = new[] { 0.015f } });
+
+        // Mid Poly Dead Pine Tree (sujirour).
+        all.Add(new Plant { name = "Dead_Pine", folder = "Trees/Dead_Trees", source = X + "Dead_PineTree/Dead_PineTree.fbx", height = 12f, under = 0.8f, trunk = 0.2f, thin = new[] { Thin(1f, 1, 1f, 0.95f, 2, 0.45f), Thin(1f, 1, 1f, 0.85f, 2, 0.2f), Thin(1f, 1, 1f, 0.75f, 2, 0.12f) }, light = 1, ends = far, skins = new Dictionary<string, Skin> { { "Bark_Mat", new Skin("Dead_Pine_bark") } } });
+
+        // Fir Douglas Pine (Varleyhal).
+        all.Add(new Plant { name = "Fir_Douglas", folder = "Trees/Fir_Douglas", source = X + "fir-douglas-pine/source/fir-douglas3.fbx", height = 18f, round = 0.4f, trunk = 0.4f, thin = new[] { Thin(0.4f, 1, 1f, 0.8f, 2, 0.4f), Thin(0.15f, 2, 1.4f, 0.5f, 2, 0.3f) }, ends = far, skins = new Dictionary<string, Skin> { { "Bark", new Skin("Fir_Douglas_bark") }, { "branches", new Skin("Fir_Douglas_needles") } } });
+    }
+
+    // Folder of the plant in the project.
+    private static string Home(string folder)
+    {
+        return folder.StartsWith("Trees/") ? Trees + folder.Substring(5) : Kit + "/" + folder;
+    }
+
+    // Where its meshes lie.
+    private static string Meshes(string folder)
+    {
+        return (folder.StartsWith("Trees/") ? Home(folder) : Kit) + "/Meshes";
+    }
+
+    private static IEnumerable<string> TreeFolders()
+    {
+        return AssetDatabase.GetSubFolders(Trees).Where(f => AssetDatabase.IsValidFolder(f + "/Meshes"));
     }
 
     // ---------------------------------------------------------------
@@ -225,10 +324,23 @@ public static class PlantKit
     // ---------------------------------------------------------------
     private static void Textures(string[] only)
     {
-        string from = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "tex", "plants"), to = Kit + "/Textures";
-        Folder(to);
-        Folder(Kit + "/Materials");
+        string all = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "tex");
+        Textures(only, all + "/plants", Kit);
+        if (Directory.Exists(all + "/trees"))
+            foreach (string tree in Directory.GetDirectories(all + "/trees").OrderBy(d => d))
+                Textures(only, tree, Trees + "/" + Path.GetFileName(tree));
+        AssetDatabase.SaveAssets();
+        pictures.Clear();
+    }
+
+    private static void Textures(string[] only, string from, string home)
+    {
+        string to = home + "/Textures";
         string[] files = Directory.GetFiles(from, "*.png").Where(f => only == null || only.Contains(Path.GetFileNameWithoutExtension(f))).OrderBy(f => f).ToArray();
+        if (files.Length == 0)
+            return;
+        Folder(to);
+        Folder(home + "/Materials");
         foreach (string file in files)
             File.Copy(file, to + "/" + Path.GetFileName(file), true);
         AssetDatabase.Refresh();
@@ -247,12 +359,12 @@ public static class PlantKit
             t.alphaTestReferenceValue = 0.5f;
             t.streamingMipmaps = true;
             t.anisoLevel = 2;
-            t.wrapMode = bark ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
+            t.wrapMode = bark || name == "Beech_leaf" || name == "Beech_twig" ? TextureWrapMode.Repeat : TextureWrapMode.Clamp;
             t.SaveAndReimport();
         }
         foreach (string file in files.Where(f => !f.EndsWith("_normal.png")))
         {
-            string name = Path.GetFileNameWithoutExtension(file), path = Kit + "/Materials/" + name + ".mat";
+            string name = Path.GetFileNameWithoutExtension(file), path = home + "/Materials/" + name + ".mat";
             bool bark = name.Contains("bark");
             Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
             bool fresh = m == null;
@@ -269,6 +381,14 @@ public static class PlantKit
             m.SetFloat("_Smoothness", 0.1f);
             m.SetFloat("_Metallic", 0f);
             m.enableInstancing = true;
+            if (name == "Bush_Broad")
+            {
+                // No relief picture: the sky lay on its big leaves as a milky film.
+                m.SetFloat("_EnvironmentReflections", 0f);
+                m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+                m.SetFloat("_SpecularHighlights", 0f);
+                m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            }
             if (!bark)
             {
                 m.SetFloat("_AlphaClip", 1f);
@@ -285,12 +405,14 @@ public static class PlantKit
                 EditorUtility.SetDirty(m);
             say("material " + name + (bump != null ? " + normal" : ""));
         }
-        AssetDatabase.SaveAssets();
     }
 
     private static Material Mat(string name)
     {
         Material m = AssetDatabase.LoadAssetAtPath<Material>(Kit + "/Materials/" + name + ".mat");
+        foreach (string f in AssetDatabase.GetSubFolders(Trees))
+            if (m == null)
+                m = AssetDatabase.LoadAssetAtPath<Material>(f + "/Materials/" + name + ".mat");
         if (m == null)
             throw new Exception("no material " + name);
         return m;
@@ -336,7 +458,7 @@ public static class PlantKit
         Shape s = new Shape();
         foreach (MeshFilter f in model.GetComponentsInChildren<MeshFilter>(true))
         {
-            if (f.sharedMesh == null || names != null && !names.Contains(f.name))
+            if (f.sharedMesh == null || names != null && !names.Any(n => n[0] == '@' ? Under(f.transform, n.Substring(1)) : n == f.name))
                 continue;
             Renderer r = f.GetComponent<Renderer>();
             Matrix4x4 place = Matrix4x4.Rotate(Quaternion.Euler(plant.turn)) * f.transform.localToWorldMatrix, turn = place.inverse.transpose;
@@ -400,12 +522,21 @@ public static class PlantKit
         return s;
     }
 
+    private static bool Under(Transform t, string name)
+    {
+        for (; t != null; t = t.parent)
+            if (t.name == name)
+                return true;
+        return false;
+    }
+
     // What is really seen: cards have empty margins, so the box of the mesh lies.
     private struct Seen
     {
         public Bounds box;                          // of the visible leaves and twigs
         public float dense;                         // under this height - 88% of the leaves
         public float across;                        // width that holds 90% of the leaves
+        public Vector2 sides;                       // the same along x and along z
     }
 
     private static readonly Dictionary<string, Texture2D> pictures = new Dictionary<string, Texture2D>();
@@ -423,7 +554,7 @@ public static class PlantKit
             if (leaf && !pictures.TryGetValue(s.materials[k], out picture))
             {
                 picture = new Texture2D(2, 2);
-                picture.LoadImage(File.ReadAllBytes(Kit + "/Textures/" + s.materials[k] + ".png"));
+                picture.LoadImage(File.ReadAllBytes(AssetDatabase.GetAssetPath(Mat(s.materials[k]).GetTexture("_BaseMap"))));
                 pictures[s.materials[k]] = picture;
             }
             List<int> p = s.parts[k];
@@ -457,6 +588,7 @@ public static class PlantKit
             seen.dense = Part(leaves, x => x.y, 0.88f);
             float wx = Part(leaves, x => x.x, 0.95f) - Part(leaves, x => x.x, 0.05f), wz = Part(leaves, x => x.z, 0.95f) - Part(leaves, x => x.z, 0.05f);
             seen.across = (wx + wz) * 0.5f;
+            seen.sides = new Vector2(wx, wz);
         }
         return seen;
     }
@@ -483,7 +615,11 @@ public static class PlantKit
     {
         if (how <= 0f)
             return;
-        Bounds b = s.Box();
+        // The crown, without the trunk under it.
+        Shape crown = new Shape { v = s.v, parts = s.parts.Where((p, k) => Leafy(s.materials[k])).ToList() };
+        if (crown.Triangles == 0)
+            return;
+        Bounds b = crown.Box();
         Vector3 middle = new Vector3(b.center.x, b.min.y + b.size.y * 0.3f, b.center.z);
         HashSet<int> done = new HashSet<int>();
         for (int k = 0; k < s.parts.Count; k++)
@@ -505,7 +641,8 @@ public static class PlantKit
     {
         // Leaves by cells of 25 cm; a twig with no leaves around is dropped (above the lower third).
         HashSet<Vector3Int> green = new HashSet<Vector3Int>();
-        Func<Vector3, Vector3Int> cell = p => Vector3Int.FloorToInt(p * 4f);
+        float per = s.Box().size.y > 5f ? 1f : 4f;
+        Func<Vector3, Vector3Int> cell = p => Vector3Int.FloorToInt(p * per);
         for (int k = 0; k < s.parts.Count; k++)
             if (Leafy(s.materials[k]))
                 foreach (int i in s.parts[k])
@@ -533,6 +670,47 @@ public static class PlantKit
         }
     }
 
+    // Trunk and branches far away: the thick ones stay where they are, small twigs go.
+    // (MeshThinner takes short twigs for leaves: it threw trunks away and made the rest grow.)
+    private static List<int> Wood(Vector3[] v, List<int> part, MeshThinner.Level level)
+    {
+        if (level.TwigShare <= 0f || part.Count == 0)
+            return new List<int>();
+        Dictionary<Vector3, int> place = new Dictionary<Vector3, int>();
+        List<int> parent = new List<int>();
+        Func<int, int> top = i => { while (parent[i] != i) i = parent[i] = parent[parent[i]]; return i; };
+        int[] at = new int[part.Count];
+        for (int i = 0; i < part.Count; i++)
+        {
+            if (!place.TryGetValue(v[part[i]], out at[i]))
+            {
+                place[v[part[i]]] = at[i] = parent.Count;
+                parent.Add(at[i]);
+            }
+            if (i % 3 > 0)
+                parent[top(at[i])] = top(at[i - 1]);
+        }
+        Dictionary<int, List<int>> pieces = new Dictionary<int, List<int>>();
+        for (int i = 0; i < part.Count; i++)
+        {
+            int r = top(at[i]);
+            if (!pieces.TryGetValue(r, out List<int> list))
+                pieces[r] = list = new List<int>();
+            list.Add(part[i]);
+        }
+        Func<List<int>, float> area = p => { float sum = 0f; for (int i = 0; i < p.Count; i += 3) sum += Vector3.Cross(v[p[i + 1]] - v[p[i]], v[p[i + 2]] - v[p[i]]).magnitude; return sum; };
+        float tall = part.Max(i => v[i].y), all = pieces.Values.Sum(area), got = 0f;
+        List<int> kept = new List<int>();
+        foreach (List<int> piece in pieces.Values.OrderByDescending(area))
+        {
+            if (got < all * level.TwigShare || piece.Min(i => v[i].y) < tall * 0.1f)
+                kept.AddRange(piece);
+            got += area(piece);
+        }
+        MeshThinner.Level only = new MeshThinner.Level { LeafRatio = level.TwigRatio, LeafMin = 6, TwigRatio = level.TwigRatio, TwigMin = 12, KeepEveryLeaf = 1, LeafGrow = 1f, TwigShare = 1f };
+        return level.TwigRatio >= 1f ? kept : MeshThinner.Thin(v, kept.ToArray(), only, new Dictionary<int, Vector3>());
+    }
+
     private static Shape Lighter(Shape s, MeshThinner.Level level)
     {
         Shape l = new Shape { v = new List<Vector3>(s.v), n = new List<Vector3>(s.n), t = new List<Vector4>(s.t), uv = new List<Vector2>(s.uv), materials = new List<string>(s.materials) };
@@ -540,7 +718,7 @@ public static class PlantKit
         Vector3[] all = s.v.ToArray();
         for (int k = 0; k < s.parts.Count; k++)
             // No twigs far away: a few long ones left alone stick out of the leaves.
-            l.parts.Add(level.TwigShare <= 0f && !Leafy(s.materials[k]) ? new List<int>() : MeshThinner.Thin(all, s.parts[k].ToArray(), level, moved));
+            l.parts.Add(Leafy(s.materials[k]) ? MeshThinner.Thin(all, s.parts[k].ToArray(), level, moved) : Wood(all, s.parts[k], level));
         foreach (KeyValuePair<int, Vector3> m in moved)
             l.v[m.Key] = m.Value;
         return l;
@@ -618,11 +796,17 @@ public static class PlantKit
                     AssetDatabase.DeleteAsset(file.Replace('\\', '/'));
                     say("removed " + Path.GetFileNameWithoutExtension(file));
                 }
-        HashSet<string> used = new HashSet<string>(Folders.Where(f => AssetDatabase.IsValidFolder(Kit + "/" + f)).SelectMany(f => Directory.GetFiles(Kit + "/" + f, "*.prefab"))
-            .SelectMany(f => AssetDatabase.LoadAssetAtPath<GameObject>(f.Replace('\\', '/')).GetComponentsInChildren<MeshFilter>(true)).Where(m => m.sharedMesh != null).Select(m => m.sharedMesh.name));
-        foreach (string file in Directory.GetFiles(Kit + "/Meshes", "*.asset"))
-            if (!used.Contains(Path.GetFileNameWithoutExtension(file)))
-                AssetDatabase.DeleteAsset(file.Replace('\\', '/'));
+        foreach (string home in new[] { Kit }.Concat(TreeFolders()))
+        {
+            string[] places = home == Kit ? Folders.Select(f => Kit + "/" + f).Where(AssetDatabase.IsValidFolder).ToArray() : new[] { home };
+            HashSet<string> used = new HashSet<string>(places.SelectMany(f => Directory.GetFiles(f, "*.prefab"))
+                .SelectMany(f => AssetDatabase.LoadAssetAtPath<GameObject>(f.Replace('\\', '/')).GetComponentsInChildren<MeshFilter>(true)).Where(m => m.sharedMesh != null).Select(m => m.sharedMesh.name));
+            foreach (string file in Directory.GetFiles(home + "/Meshes", "*.asset"))
+                if (!used.Contains(Path.GetFileNameWithoutExtension(file)))
+                    AssetDatabase.DeleteAsset(file.Replace('\\', '/'));
+        }
+        if (AssetDatabase.IsValidFolder(Kit + "/4_Trees") && Directory.GetFiles(Kit + "/4_Trees", "*.prefab").Length == 0)
+            AssetDatabase.DeleteAsset(Kit + "/4_Trees");
     }
 
     // The downloads stay whole, with their licences, in one place.
@@ -638,12 +822,39 @@ public static class PlantKit
             string error = AssetDatabase.MoveAsset(f, Kit + "/Source/" + name);
             say((error == "" ? "moved " : "ERROR " + error + " ") + name);
         }
+        Folder(Trees + "/Source");
+        foreach (string f in AssetDatabase.GetSubFolders(Trees).Where(f => Path.GetFileName(f).StartsWith("Trees_")))
+            say("moved " + Path.GetFileName(f) + " " + AssetDatabase.MoveAsset(f, Trees + "/Source/" + Path.GetFileName(f)));
+
+        // "A material is using the texture as a normal map": pictures of relief that were imported as ordinary ones.
+        int marked = 0;
+        foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { Kit + "/Source", Trees + "/Source" }))
+            foreach (Material m in AssetDatabase.LoadAllAssetsAtPath(AssetDatabase.GUIDToAssetPath(guid)).OfType<Material>())
+            {
+                Texture bump = m.HasProperty("_BumpMap") ? m.GetTexture("_BumpMap") : null;
+                TextureImporter t = bump != null ? AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(bump)) as TextureImporter : null;
+                if (t == null || t.textureType == TextureImporterType.NormalMap)
+                    continue;
+                t.textureType = TextureImporterType.NormalMap;
+                t.maxTextureSize = 1024;
+                t.SaveAndReimport();
+                marked++;
+                say("normal map: " + bump.name);
+            }
+        say("normal maps marked: " + marked);
     }
 
     // ---------------------------------------------------------------
     // Presets. The size is set in metres: how high the plant stands
     // above the ground, the scale of every shape is counted from it.
     // ---------------------------------------------------------------
+    private static string[] wanted;
+
+    private static bool Skip(string path)
+    {
+        return wanted != null ? !wanted.Any(w => Path.GetFileName(path).StartsWith(w)) : File.Exists(path + ".asset");
+    }
+
     private static void MakePresets()
     {
         const string B = "Assets/Scripts/Scatter/Bush_Presset/Bushes/", F = "Assets/Scripts/Scatter/Bush_Presset/Background/", T = "Assets/Scripts/Scatter/Tree_Presset/", G = "Assets/Scripts/Scatter/Grass_Presset/";
@@ -661,7 +872,7 @@ public static class PlantKit
         Preset(B + "18_round_dark_tall", new[] { "Bush_Round_Dark" }, 2.35f, 2.75f, 2.1f, 9f, 0.05f, trail);
         Preset(B + "19_round_light_tall", new[] { "Bush_Round_Light" }, 2.35f, 2.75f, 2.1f, 9f, 0.05f, trail);
         Preset(B + "20_chestnut_tall", new[] { "Chestnut_Young" }, 2.35f, 2.75f, 2.9f, 5f, 0.05f, trail);
-        Preset(B + "21_broad_tall", new[] { "Bush_Broad" }, 2.4f, 2.75f, 3f, 5f, 0.2f, trail);
+        Preset(B + "21_broad_tall", new[] { "Bush_Broad" }, 2.4f, 2.75f, 4.2f, 4f, 0.2f, trail);
         Preset(B + "22_autumn_tall", new[] { "Bush_Autumn" }, 2.35f, 2.75f, 2.4f, 2f, 0.05f, trail);
         Preset(B + "23_spruce_young", new[] { "Spruce_Young" }, 1.8f, 3.2f, 1.6f, 6f, 0.08f, trail);
         // Low.
@@ -677,7 +888,7 @@ public static class PlantKit
         Preset(B + "33_branches_ground", new[] { "Branches_Ground" }, 0.3f, 0.5f, 1.8f, 1.5f, 0.02f, trail, 0.9f);
         // Far from the paths.
         Preset(F + "1_far_tall", new[] { "Bush_Far" }, 2.35f, 2.75f, 2.2f, 8f, 0.05f, trail);
-        Preset(F + "2_hedge_tall", new[] { "Hedge_Wild" }, 2.2f, 2.6f, 2.6f, 6f, 0.05f, trail);
+        Preset(F + "2_hedge_tall", new[] { "Hedge_Wild" }, 2.2f, 2.6f, 3.4f, 5f, 0.05f, trail);
         Preset(F + "3_leaf_small_tall", new[] { "Leaf_Tree_Small" }, 2.3f, 2.75f, 3f, 5f, 0.05f, trail);
         Preset(F + "4_photo", new[] { "Bush_Photo_1", "Bush_Photo_2", "Bush_Photo_3", "Bush_Photo_4" }, 1.4f, 2.4f, 2f, 6f, 0.15f, trail);
         Preset(F + "5_spruce_sprout", new[] { "Spruce_Sprout_1", "Spruce_Sprout_2" }, 0.7f, 1.5f, 1f, 6f, 0.03f, trail);
@@ -687,14 +898,32 @@ public static class PlantKit
         Preset(T + "2_leaf_olive", four.Select(i => "Leaf_Tree_A" + i).ToArray(), 6.5f, 10f, 4.5f, 3f, 0.1f, trail, 0f);
         Preset(T + "3_leaf_silver", four.Select(i => "Leaf_Tree_B" + i).ToArray(), 6.5f, 10f, 4.5f, 3f, 0.1f, trail, 0f);
         Preset(T + "4_locust", new[] { "Locust_1", "Locust_2", "Locust_3" }, 6f, 9.5f, 4.5f, 3f, 0.1f, trail, 0f);
-        Preset(T + "5_spruce", new[] { "Spruce_Low" }, 6f, 12f, 3.5f, 4f, 0.1f, trail, 0f);
+        Preset(T + "5_spruce", new[] { "Spruce_A" }, 6f, 12f, 3.5f, 4f, 0.1f, trail, 0f);
+        Preset(T + "6_spruce_dense", new[] { "Spruce_B" }, 5f, 11f, 3.5f, 4f, 0.1f, trail, 0f);
+        Preset(T + "7_beech", new[] { "Beech_1", "Beech_2", "Beech_3" }, 9f, 14f, 5f, 2.5f, 0.15f, trail, 0f);
+        Preset(T + "8_beech_slim", new[] { "Beech_Slim" }, 7f, 12f, 4f, 3f, 0.1f, trail, 0f);
+        Preset(T + "9_oak", new[] { "Oak_Large", "Oak_Medium" }, 8f, 13f, 5.5f, 2f, 0.1f, trail, 0f);
+        Preset(T + "10_oak_young", new[] { "Oak_Small" }, 3.5f, 6.5f, 3f, 3f, 0.08f, trail, 0f);
+        Preset(T + "11_scots_pine", new[] { "1", "2", "3", "4", "5", "6", "7", "9" }.Select(i => "Scots_Pine_" + i).ToArray(), 10f, 16f, 3.8f, 4f, 0.1f, trail, 0f);
+        Preset(T + "12_fir", new[] { "Fir_A" }, 7f, 14f, 4.5f, 3f, 0.1f, trail, 0f);
+        Preset(T + "13_fir_forest", new[] { "Fir_Forest" }, 10f, 16f, 4.5f, 3f, 0.1f, trail, 0f);
+        Preset(T + "14_fir_noble", new[] { "Fir_Noble" }, 4.5f, 8.5f, 3.5f, 3f, 0.1f, trail, 0f);
+        Preset(T + "15_fir_young", new[] { "Fir_Sapling" }, 1.6f, 3.6f, 1.8f, 5f, 0.05f, trail, 0f);
+        Preset(T + "16_forest_pine", new[] { "Forest_Pine" }, 11f, 17f, 5f, 2.5f, 0.1f, trail, 0f);
+        Preset(T + "17_fir_douglas", new[] { "Fir_Douglas" }, 13f, 20f, 5f, 2.5f, 0.15f, trail, 0f);
+        Preset(T + "18_dead_trees", new[] { "Dead_Tree_A", "Dead_Tree_B", "Dead_Pine", "Dead_Scots_Pine" }, 6f, 12f, 5f, 1.2f, 0.15f, trail, 0f);
         // Into the terrain as grass.
-        Herb(G + "13Dandelion", "Dandelion_2", 0.8f, 1.3f, 0.6f, 0.7f, trail);
+        Herb(G + "13Dandelion", "Dandelion_2", 0.68f, 1.36f, 0.6f, 0.7f, trail);         // 15-30 cm
         Herb(G + "14Plantain", "Plantain_1", 0.8f, 1.4f, 0.6f, 0.6f, trail);
         Herb(G + "15Grass_Lactuca", "Lactuca_1", 0.7f, 1.1f, 0.3f, 0.7f, trail);
         Herb(G + "16Grass_Fern_Big", "Fern_Big_1", 0.7f, 1.2f, 0.4f, 0.7f, trail);
         Herb(G + "17Grass_Tall", "Grass_Tall", 0.6f, 1f, 0.6f, 0.6f, trail);
         Herb(G + "18Grass_Red", "Grass_Red", 0.6f, 0.9f, 0.4f, 0.7f, trail);
+        // To fill the ground between the plots: grows under the bushes too, only stones, trunks and the path stop it.
+        Fill(G + "20Grass_A_Fill", G + "1Grass_A", 0.6f, 0.4f);
+        Fill(G + "21Grass_D_Fill", G + "3Grass_D", 0.4f, 0.5f);
+        Herb(G + "22Grass_Short", "Grass_Short", 0.8f, 1.3f, 1.4f, 0.35f, trail, true);
+        Herb(G + "23Plant_Clover", "Plant_Clover", 0.7f, 1.2f, 1.2f, 0.6f, trail, true);
         Herb(G + "19Plant_Broad", "Plant_Broad", 0.8f, 1.3f, 0.5f, 0.7f, trail);
         AssetDatabase.SaveAssets();
     }
@@ -721,6 +950,8 @@ public static class PlantKit
 
     private static void Preset(string path, string[] plants, float low, float high, float apart, float density, float sink, TerrainLayer trail, float align = 0.3f)
     {
+        if (Skip(path))
+            return;
         ScatterPreset p = Asset<ScatterPreset>(path + ".asset");
         p.items = new List<ScatterItem>();
         foreach (string name in plants)
@@ -742,49 +973,353 @@ public static class PlantKit
         say("preset " + path.Replace("Assets/Scripts/Scatter/", "") + " | " + plants.Length + " | " + N(low) + "-" + N(high) + " m | x" + N(p.items[0].scaleRange.x) + "-" + N(p.items[0].scaleRange.y));
     }
 
-    private static void Herb(string path, string plant, float low, float high, float density, float patches, TerrainLayer trail)
+    // The same grass as in another preset, but bushes do not stop it.
+    private static void Fill(string path, string like, float density, float patches)
     {
+        if (Skip(path))
+            return;
+        if (AssetDatabase.LoadAssetAtPath<ScatterDetailPreset>(path + ".asset") == null)
+            AssetDatabase.CopyAsset(like + ".asset", path + ".asset");
+        ScatterDetailPreset p = AssetDatabase.LoadAssetAtPath<ScatterDetailPreset>(path + ".asset");
+        p.density = density;
+        p.patchiness = patches;
+        p.obstacleLayers = ~(1 << LayerMask.NameToLayer("Foliage"));
+        p.edgeFade = 0f;                            // two fading edges side by side make a bare line
+        EditorUtility.SetDirty(p);
+        say("grass " + path.Replace("Assets/Scripts/Scatter/", "") + " | like " + like.Split('/').Last());
+    }
+
+    private static void Herb(string path, string plant, float low, float high, float density, float patches, TerrainLayer trail, bool underBushes = false)
+    {
+        if (Skip(path))
+            return;
         ScatterDetailPreset p = Asset<ScatterDetailPreset>(path + ".asset");
         p.items = new List<ScatterDetailItem> { new ScatterDetailItem { prefab = Prefab(plant), sizeFromPreset = true, scaleRange = new Vector2(low, high) } };
         p.density = density;
         p.patchiness = patches;
         p.avoidPathLayer = true;
         p.pathLayer = trail;
+        if (underBushes)
+        {
+            p.obstacleLayers = ~(1 << LayerMask.NameToLayer("Foliage"));
+            p.edgeFade = 0f;
+        }
         EditorUtility.SetDirty(p);
         say("grass " + path.Replace("Assets/Scripts/Scatter/", "") + " | " + plant);
     }
 
+    // How much of every cell of the terrain is under grass: Hut/map/grass.txt (cells and kinds) and grass.bin.
+    //   plant_grass at=x,z | from=x,z | size=m
+    private static void GrassMap(Dictionary<string, string> a)
+    {
+        float[] from = a["from"].Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToArray();
+        float size = float.Parse(a["size"], CultureInfo.InvariantCulture);
+        Terrain ground = Terrain.activeTerrains.First(t => from[0] >= t.GetPosition().x && from[0] < t.GetPosition().x + t.terrainData.size.x && from[1] >= t.GetPosition().z && from[1] < t.GetPosition().z + t.terrainData.size.z);
+        TerrainData d = ground.terrainData;
+        float cell = d.size.x / d.detailWidth;
+        int x0 = Mathf.FloorToInt((from[0] - ground.GetPosition().x) / cell), z0 = Mathf.FloorToInt((from[1] - ground.GetPosition().z) / cell), n = Mathf.CeilToInt(size / cell);
+        string folder = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "map");
+        DetailPrototype[] kinds = d.detailPrototypes;
+        List<string> lines = new List<string> { string.Format(CultureInfo.InvariantCulture, "cells {0:0.###} {1:0.###} {2:0.#####} {3}", ground.GetPosition().x + x0 * cell, ground.GetPosition().z + z0 * cell, cell, n) };
+        List<byte> bytes = new List<byte>();
+        for (int k = 0; k < kinds.Length; k++)
+        {
+            int[,] have = d.GetDetailLayer(x0, z0, n, n, k);
+            int total = 0;
+            foreach (int v in have)
+                total += v;
+            if (total == 0)
+                continue;
+            lines.Add(string.Format(CultureInfo.InvariantCulture, "kind {0} {1} {2:0.##} {3:0.##} {4}", k, kinds[k].prototype != null ? kinds[k].prototype.name.Replace(' ', '_') : "-", kinds[k].minHeight, kinds[k].maxHeight, total));
+            for (int z = 0; z < n; z++)
+                for (int x = 0; x < n; x++)
+                    bytes.Add((byte)Mathf.Min(255, have[z, x]));
+        }
+        File.WriteAllLines(Path.Combine(folder, "grass.txt"), lines);
+        File.WriteAllBytes(Path.Combine(folder, "grass.bin"), bytes.ToArray());
+        say("grass: " + (lines.Count - 1) + " kinds, " + n + "x" + n + " cells of " + cell.ToString("0.00", CultureInfo.InvariantCulture) + " m");
+    }
+
+    private static void ThinGrass(Dictionary<string, string> a)
+    {
+        float by = float.Parse(a["by"], CultureInfo.InvariantCulture);
+        foreach (Terrain ground in Terrain.activeTerrains)
+        {
+            TerrainData d = ground.terrainData;
+            for (int k = 0; k < d.detailPrototypes.Length; k++)
+            {
+                GameObject kind = d.detailPrototypes[k].prototype;
+                if (kind == null || kind.name != a["kind"])
+                    continue;
+                int[,] have = d.GetDetailLayer(0, 0, d.detailWidth, d.detailHeight, k);
+                long before = 0, after = 0;
+                System.Random dice = new System.Random(77);
+                for (int z = 0; z < d.detailHeight; z++)
+                    for (int x = 0; x < d.detailWidth; x++)
+                        if (have[z, x] > 0)
+                        {
+                            before += have[z, x];
+                            float want = have[z, x] * by;
+                            have[z, x] = (int)want + (dice.NextDouble() < want - (int)want ? 1 : 0);
+                            after += have[z, x];
+                        }
+                if (before == 0)
+                    continue;
+                Undo.RegisterCompleteObjectUndo(d, "Less grass");
+                d.SetDetailLayer(0, 0, k, have);
+                EditorUtility.SetDirty(d);
+                say("   " + ground.name + " " + kind.name + ": " + before + " -> " + after);
+            }
+        }
+        AssetDatabase.SaveAssets();
+    }
+
+    private static void GrassCost(Dictionary<string, string> a)
+    {
+        foreach (string place in a["at"].Split(';'))
+        {
+            float[] at = place.Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToArray();
+            Terrain ground = Terrain.activeTerrains.First(t => at[0] >= t.GetPosition().x && at[0] < t.GetPosition().x + t.terrainData.size.x && at[1] >= t.GetPosition().z && at[1] < t.GetPosition().z + t.terrainData.size.z);
+            TerrainData d = ground.terrainData;
+            float reach = a.ContainsKey("r") ? float.Parse(a["r"], CultureInfo.InvariantCulture) : ground.detailObjectDistance;
+            int patches = d.detailPatchCount;
+            float patch = d.size.x / patches;
+            Vector2 here = new Vector2(at[0] - ground.GetPosition().x, at[1] - ground.GetPosition().z);
+            List<string> lines = new List<string>();
+            List<double> cost = new List<double>();
+            double all = 0;
+            for (int k = 0; k < d.detailPrototypes.Length; k++)
+            {
+                DetailPrototype kind = d.detailPrototypes[k];
+                MeshFilter f = kind.prototype != null ? kind.prototype.GetComponentInChildren<MeshFilter>() : null;
+                if (f == null || f.sharedMesh == null)
+                    continue;
+                int n = 0;
+                for (int x = Mathf.Max(0, (int)((here.x - reach) / patch)); x <= Mathf.Min(patches - 1, (int)((here.x + reach) / patch)); x++)
+                    for (int z = Mathf.Max(0, (int)((here.y - reach) / patch)); z <= Mathf.Min(patches - 1, (int)((here.y + reach) / patch)); z++)
+                        foreach (DetailInstanceTransform t in d.ComputeDetailInstanceTransforms(x, z, k, ground.detailObjectDensity, out Bounds _))
+                            if ((new Vector2(t.posX, t.posZ) - here).sqrMagnitude < reach * reach)
+                                n++;
+                if (n == 0)
+                    continue;
+                int one = 0;
+                for (int s = 0; s < f.sharedMesh.subMeshCount; s++)
+                    one += (int)f.sharedMesh.GetIndexCount(s) / 3;
+                double tris = (double)n * one;
+                all += tris;
+                cost.Add(tris);
+                lines.Add("      " + kind.prototype.name + ": " + n + " x " + one + " = " + (tris / 1000).ToString("0", CultureInfo.InvariantCulture) + " k");
+            }
+            say("   " + place.Trim() + " | " + ground.name + " | grass up to " + reach + " m: " + (all / 1000000).ToString("0.00", CultureInfo.InvariantCulture) + " million triangles all round");
+            foreach (string line in lines.Select((t, i) => new { t, c = cost[i] }).OrderByDescending(t => t.c).Take(9).Select(t => t.t))
+                say(line);
+        }
+    }
+
+    // A flower that is too tall everywhere: in the group prefabs, in the open scene and as grass.
+    //   plant_low name=Dandelion_02 | low=0.13 | high=0.2 | presets=6Grass_flover
+    private static void Low(Dictionary<string, string> a)
+    {
+        string name = a["name"];
+        float low = float.Parse(a["low"], CultureInfo.InvariantCulture), high = float.Parse(a["high"], CultureInfo.InvariantCulture);
+        string source = AssetDatabase.FindAssets(name + " t:Prefab").Select(AssetDatabase.GUIDToAssetPath).First(p => Path.GetFileNameWithoutExtension(p) == name && !p.Contains("Scatter_Copies"));
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(source);
+        float tall = Tall(prefab.transform) / Mathf.Max(0.0001f, prefab.transform.localScale.y);          // metres at the scale 1
+        say("low " + source + " | " + tall.ToString("0.00", CultureInfo.InvariantCulture) + " m at the scale 1");
+        System.Random dice = new System.Random(name.GetHashCode());
+        Func<Transform, bool> shrink = t =>
+        {
+            float now = Tall(t);
+            if (now <= high * 1.03f)
+                return false;
+            t.localScale *= Mathf.Lerp(low, high, (float)dice.NextDouble()) / now;
+            return true;
+        };
+        Func<GameObject, IEnumerable<Transform>> mine = root => root.GetComponentsInChildren<Transform>(true).Where(t => PrefabUtility.IsAnyPrefabInstanceRoot(t.gameObject) && PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t.gameObject) == source);
+
+        // The groups first: their copies in the scene follow.
+        int groups = 0, inGroups = 0, inScene = 0;
+        string keep = Path.Combine(Path.GetDirectoryName(Application.consoleLogPath), "Hut", "backup", DateTime.Now.ToString("yyyy-MM-dd"), "groups");
+        foreach (string path in AssetDatabase.FindAssets("t:Prefab", new[] { "Assets/BaseFolder/Group" }).Select(AssetDatabase.GUIDToAssetPath))
+        {
+            if (!AssetDatabase.GetDependencies(path, false).Contains(source))
+                continue;
+            GameObject root = PrefabUtility.LoadPrefabContents(path);
+            int n = 0;
+            foreach (Transform t in mine(root).ToArray())
+                if (shrink(t))
+                    n++;
+            if (n > 0)
+            {
+                Directory.CreateDirectory(keep);
+                string copy = Path.Combine(keep, Path.GetFileName(path));
+                if (!File.Exists(copy))
+                    File.Copy(path, copy);
+                PrefabUtility.SaveAsPrefabAsset(root, path);
+                groups++;
+                inGroups += n;
+            }
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+        for (int i = 0; i < SceneManager.sceneCount; i++)
+            foreach (GameObject root in SceneManager.GetSceneAt(i).GetRootGameObjects())
+                foreach (Transform t in mine(root).ToArray())
+                {
+                    Undo.RecordObject(t, "Low flowers");
+                    if (!shrink(t))
+                        continue;
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(t);
+                    EditorSceneManager.MarkSceneDirty(t.gameObject.scene);
+                    inScene++;
+                }
+        say("   in " + groups + " group prefabs: " + inGroups + " | in the scene besides them: " + inScene);
+
+        // As grass: the presets and what already grows (the copies of Scatter and the brush).
+        Vector2 size = new Vector2(low, high) / tall;
+        foreach (string preset in a.ContainsKey("presets") ? a["presets"].Split(';') : new string[0])
+        {
+            ScatterDetailPreset p = AssetDatabase.LoadAssetAtPath<ScatterDetailPreset>("Assets/Scripts/Scatter/Grass_Presset/" + preset.Trim() + ".asset");
+            foreach (ScatterDetailItem item in p.items)
+                if (item.prefab == prefab)
+                {
+                    say("   preset " + preset.Trim() + ": " + item.scaleRange.ToString("F2") + " -> " + size.ToString("F2"));
+                    item.scaleRange = size;
+                }
+            EditorUtility.SetDirty(p);
+        }
+        AssetDatabase.SaveAssets();
+        foreach (Terrain ground in Terrain.activeTerrains)
+        {
+            DetailPrototype[] kinds = ground.terrainData.detailPrototypes;
+            bool changed = false;
+            foreach (DetailPrototype d in kinds)
+                if (d.prototype != null && (d.prototype.name == "SC_" + name || d.prototype == prefab))
+                {
+                    say("   " + ground.name + " " + d.prototype.name + ": " + d.minHeight + "-" + d.maxHeight + " -> " + size.ToString("F2"));
+                    d.minHeight = d.minWidth = size.x;
+                    d.maxHeight = d.maxWidth = size.y;
+                    changed = true;
+                }
+            if (changed)
+            {
+                ground.terrainData.detailPrototypes = kinds;
+                EditorUtility.SetDirty(ground.terrainData);
+            }
+        }
+        AssetDatabase.SaveAssets();
+    }
+
+    // Not all flowers of one height: a part of the small ones becomes taller.
+    private static void Vary(Dictionary<string, string> a)
+    {
+        Func<string, float> number = k => float.Parse(a[k], CultureInfo.InvariantCulture);
+        string name = a["name"], source = AssetDatabase.FindAssets(name + " t:Prefab").Select(AssetDatabase.GUIDToAssetPath).First(p => Path.GetFileNameWithoutExtension(p) == name && !p.Contains("Scatter_Copies"));
+        GameObject prefab = AssetDatabase.LoadAssetAtPath<GameObject>(source);
+        float tall = Tall(prefab.transform) / Mathf.Max(0.0001f, prefab.transform.localScale.y);
+        System.Random dice = new System.Random(name.Length * 7 + 1);
+        int n = 0, all = 0;
+        for (int i = 0; i < SceneManager.sceneCount; i++)
+            foreach (GameObject root in SceneManager.GetSceneAt(i).GetRootGameObjects())
+                foreach (Transform t in root.GetComponentsInChildren<Transform>(true).Where(t => PrefabUtility.IsAnyPrefabInstanceRoot(t.gameObject) && PrefabUtility.GetPrefabAssetPathOfNearestInstanceRoot(t.gameObject) == source).ToArray())
+                {
+                    all++;
+                    if (Tall(t) > number("below") || dice.NextDouble() > number("part"))
+                        continue;
+                    Undo.RecordObject(t, "Flowers");
+                    t.localScale *= number("by");
+                    PrefabUtility.RecordPrefabInstancePropertyModifications(t);
+                    EditorSceneManager.MarkSceneDirty(t.gameObject.scene);
+                    n++;
+                }
+        Vector2 size = new Vector2(number("low"), number("high")) / tall;
+        foreach (string preset in a["presets"].Split(';'))
+        {
+            ScatterDetailPreset p = AssetDatabase.LoadAssetAtPath<ScatterDetailPreset>("Assets/Scripts/Scatter/Grass_Presset/" + preset.Trim() + ".asset");
+            foreach (ScatterDetailItem item in p.items)
+                if (item.prefab == prefab)
+                    item.scaleRange = size;
+            EditorUtility.SetDirty(p);
+        }
+        foreach (Terrain ground in Terrain.activeTerrains)
+        {
+            DetailPrototype[] kinds = ground.terrainData.detailPrototypes;
+            bool changed = false;
+            foreach (DetailPrototype d in kinds)
+                if (d.prototype != null && (d.prototype.name == "SC_" + name || d.prototype == prefab))
+                {
+                    say("   " + ground.name + " " + d.prototype.name + ": " + d.minHeight + "-" + d.maxHeight + " -> " + size.ToString("F2") + " | spread " + d.noiseSpread);
+                    d.minHeight = d.minWidth = size.x;
+                    d.maxHeight = d.maxWidth = size.y;
+                    changed = true;
+                }
+            if (changed)
+            {
+                ground.terrainData.detailPrototypes = kinds;
+                EditorUtility.SetDirty(ground.terrainData);
+            }
+        }
+        AssetDatabase.SaveAssets();
+        say("vary " + name + " | " + tall.ToString("0.00", CultureInfo.InvariantCulture) + " m at the scale 1 | taller now " + n + " of " + all);
+    }
+
+    private static float Tall(Transform t)
+    {
+        Renderer[] all = t.GetComponentsInChildren<Renderer>(true);
+        if (all.Length == 0)
+            return 0f;
+        // The box of the mesh in the world: the renderer's own box needs a frame.
+        float low = float.MaxValue, high = float.MinValue;
+        foreach (MeshFilter f in t.GetComponentsInChildren<MeshFilter>(true))
+            if (f.sharedMesh != null)
+                for (int i = 0; i < 8; i++)
+                {
+                    Bounds b = f.sharedMesh.bounds;
+                    float y = f.transform.TransformPoint(b.center + Vector3.Scale(b.extents, new Vector3((i & 1) * 2 - 1, (i & 2) - 1, (i & 4) / 2 - 1))).y;
+                    low = Mathf.Min(low, y);
+                    high = Mathf.Max(high, y);
+                }
+        return high < low ? 0f : high - low;
+    }
+
     private static string Where(string name)
     {
-        foreach (string f in Folders)
-            if (File.Exists(Kit + "/" + f + "/" + name + ".prefab"))
-                return Kit + "/" + f + "/" + name + ".prefab";
+        foreach (string f in Folders.Select(f => Kit + "/" + f).Concat(TreeFolders()))
+            if (File.Exists(f + "/" + name + ".prefab"))
+                return f + "/" + name + ".prefab";
         return null;
+    }
+
+    private static GameObject Download(string source)
+    {
+        string path = source.StartsWith("Flora/") ? Base + source : Kit + "/" + source;
+        GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+        if (asset == null)
+            asset = AssetDatabase.LoadAssetAtPath<GameObject>(path.Replace("Source/", ""));
+        if (asset == null)
+            throw new Exception("no model " + source);
+        return asset;
     }
 
     private static void Build(Plant plant)
     {
-        GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(Kit + "/" + plant.source);
-        if (asset == null)
-            asset = AssetDatabase.LoadAssetAtPath<GameObject>(Kit + "/" + plant.source.Replace("Source/", ""));
-        if (asset == null)
-            throw new Exception("no model " + plant.source);
-
         HashSet<string> strange = new HashSet<string>();
         List<Shape> levels = new List<Shape>();
-        GameObject model = Object.Instantiate(asset);
-        model.hideFlags = HideFlags.HideAndDontSave;
-        model.transform.position = Vector3.zero;
-        if (!plant.keepTurn)
-            model.transform.rotation = Quaternion.identity;
-        try
+        foreach (string file in new[] { plant.source }.Concat(plant.lower ?? new string[0]))
         {
-            foreach (string[] names in plant.parts ?? new string[][] { null })
-                levels.Add(Read(model, plant, names, strange));
-        }
-        finally
-        {
-            Object.DestroyImmediate(model);
+            GameObject model = Object.Instantiate(Download(file));
+            model.hideFlags = HideFlags.HideAndDontSave;
+            model.transform.position = Vector3.zero;
+            if (!plant.keepTurn)
+                model.transform.rotation = Quaternion.identity;
+            try
+            {
+                foreach (string[] names in plant.parts ?? new string[][] { null })
+                    levels.Add(Read(model, plant, names, strange));
+            }
+            finally
+            {
+                Object.DestroyImmediate(model);
+            }
         }
         if (levels[0].Triangles == 0)
             throw new Exception("nothing found");
@@ -792,7 +1327,7 @@ public static class PlantKit
         // Every level stands on the ground with its foot in the middle.
         Seen real = Look(levels[0]);
         Vector3 middle = Vector3.zero;
-        float size = plant.height > 0f ? plant.height / real.box.size.y : 1f;
+        float size = plant.height > 0f ? (plant.height + plant.under) / real.box.size.y : 1f;
         Bounds b0 = levels[0].Box();
         Vector3 shift = Vector3.zero;
         foreach (Shape s in levels)
@@ -816,7 +1351,7 @@ public static class PlantKit
                 middle = foot;
             }
             for (int i = 0; i < s.v.Count; i++)
-                s.v[i] = (s.v[i] - foot) * size;
+                s.v[i] = (s.v[i] - foot) * size - Vector3.up * plant.under;
             Round(s, plant.round);
         }
         if (plant.trim)
@@ -832,9 +1367,11 @@ public static class PlantKit
         if (plant.light > 0)
             levels.RemoveRange(0, plant.light);         // the full model is too heavy even near the player
 
-        string old = Where(plant.name);
-        Folder(Kit + "/" + plant.folder);
-        string path = Kit + "/" + plant.folder + "/" + plant.name + ".prefab";
+        string home = Home(plant.folder), meshes = Meshes(plant.folder);
+        Folder(meshes);
+        string old = Where(plant.name) ?? (plant.was != null ? Where(plant.was) : null);
+        Folder(home);
+        string path = home + "/" + plant.name + ".prefab";
         if (old != null && old != path)
             AssetDatabase.MoveAsset(old, path);
 
@@ -848,7 +1385,7 @@ public static class PlantKit
                 GameObject part = single ? root : new GameObject(plant.name + "_LOD" + i);
                 if (!single)
                     part.transform.SetParent(root.transform, false);
-                part.AddComponent<MeshFilter>().sharedMesh = Save(levels[i], Kit + "/Meshes/" + plant.name + "_LOD" + i + ".asset", real.box);
+                part.AddComponent<MeshFilter>().sharedMesh = Save(levels[i], meshes + "/" + plant.name + "_LOD" + i + ".asset", real.box);
                 MeshRenderer r = part.AddComponent<MeshRenderer>();
                 r.sharedMaterials = levels[i].materials.Select(Mat).ToArray();
                 r.shadowCastingMode = plant.folder == "3_Ground" ? ShadowCastingMode.Off : ShadowCastingMode.On;
@@ -875,21 +1412,35 @@ public static class PlantKit
                 root.layer = LayerMask.NameToLayer("Foliage");
                 foreach (Renderer r in made)
                     r.gameObject.layer = root.layer;
-                CapsuleCollider c = root.AddComponent<CapsuleCollider>();
-                c.isTrigger = true;
-                c.height = real.dense * 1.04f;
-                c.radius = Mathf.Min(real.across * 0.5f, c.height * 0.5f);
-                c.center = new Vector3(box.center.x, c.height * 0.5f, box.center.z);
+                float high = real.dense * 1.04f;
+                if (Mathf.Max(real.sides.x, real.sides.y) > Mathf.Min(real.sides.x, real.sides.y) * 1.5f)
+                {
+                    // A long bush: a round trigger would leave its ends to be seen through.
+                    BoxCollider c = root.AddComponent<BoxCollider>();
+                    c.isTrigger = true;
+                    c.size = new Vector3(real.sides.x, high, real.sides.y);
+                    c.center = new Vector3(box.center.x, high * 0.5f, box.center.z);
+                }
+                else
+                {
+                    CapsuleCollider c = root.AddComponent<CapsuleCollider>();
+                    c.isTrigger = true;
+                    c.height = high;
+                    c.radius = Mathf.Min(real.across * 0.5f, high * 0.5f);
+                    c.center = new Vector3(box.center.x, high * 0.5f, box.center.z);
+                }
                 BushProfile profile = root.AddComponent<BushProfile>();
                 profile.sightBlock = plant.sight;
             }
             if (plant.trunk > 0f)
             {
                 CapsuleCollider c = root.AddComponent<CapsuleCollider>();
-                c.radius = plant.trunk;
+                c.radius = Thick(levels[0], plant.trunk);
                 c.height = Mathf.Min(box.size.y * 0.6f, 4f);
                 c.center = new Vector3(0f, c.height * 0.5f, 0f);
             }
+            if (plant.solid)
+                root.AddComponent<MeshCollider>().sharedMesh = made[made.Count - 1].GetComponent<MeshFilter>().sharedMesh;
             PrefabUtility.SaveAsPrefabAsset(root, path);
             say("plant " + plant.folder + "/" + plant.name + " | " + N(box.size.x) + "x" + N(box.size.y) + "x" + N(box.size.z) + " m, dense to " + N(real.dense) + ", across " + N(real.across) + " | triangles " + string.Join("/", levels.Select(l => l.Triangles)) + " | materials " + levels[0].materials.Count + (strange.Count > 0 ? " | ! " + string.Join(", ", strange) : ""));
         }
@@ -897,6 +1448,21 @@ public static class PlantKit
         {
             Object.DestroyImmediate(root);
         }
+    }
+
+    // Thickness of the trunk at the height of a man's chest.
+    private static float Thick(Shape s, float usual)
+    {
+        List<float> r = new List<float>();
+        for (int k = 0; k < s.parts.Count; k++)
+            if (!Leafy(s.materials[k]))
+                foreach (int i in s.parts[k])
+                    if (s.v[i].y > 0.3f && s.v[i].y < 2f)
+                        r.Add(new Vector2(s.v[i].x, s.v[i].z).magnitude);
+        if (r.Count < 9)
+            return usual;
+        r.Sort();
+        return Mathf.Clamp(r[r.Count / 3], usual * 0.6f, usual * 2f);
     }
 
     // ---------------------------------------------------------------

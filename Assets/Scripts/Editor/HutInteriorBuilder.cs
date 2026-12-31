@@ -22,6 +22,8 @@ using Object = UnityEngine.Object;
 // what is wrong.
 //
 // HOW.
+//   Tools -> Hut -> 0. Listen - (30.12) for the map: the same reading of commands, but the
+//        open scenes stay; furniture commands are refused there.
 //   Tools -> Hut -> 1. Start  - asks to save the open scene, opens an EMPTY
 //        scene with the hut prefab only. From then on it reads
 //        ~/Library/Logs/Unity/Hut/command.txt (once a second).
@@ -68,6 +70,28 @@ public static class HutInteriorBuilder
     // ---------------------------------------------------------------
     // Menu.
     // ---------------------------------------------------------------
+    // For work on the map: the open scenes stay as they are, Claude only begins to listen.
+    [MenuItem("Tools/Hut/0. Listen (map: stay in the open scenes)", false, 999)]
+    private static void Listen()
+    {
+        // The last command of the day before must not run again.
+        string file = Path.Combine(Exchange, "command.txt");
+        if (File.Exists(file))
+        {
+            string first = File.ReadLines(file).FirstOrDefault(l => l.Trim().StartsWith("#"));
+            if (first != null)
+                SessionState.SetString(IdKey, first.Trim().Substring(1).Trim());
+        }
+
+        Directory.CreateDirectory(Exchange);
+        SessionState.SetBool(OnKey, true);
+        report = new StringBuilder();
+        for (int i = 0; i < EditorSceneManager.sceneCount; i++)
+            Say("scene " + EditorSceneManager.GetSceneAt(i).name + (EditorSceneManager.GetSceneAt(i).isDirty ? " (not saved)" : ""));
+        WriteReport("listen");
+        Debug.Log("[Hut] listening: reads " + Exchange + "/command.txt, the open scenes stay. Tools -> Hut -> 2. Stop ends it.\n" + report);
+    }
+
     [MenuItem("Tools/Hut/1. Start (empty scene, Claude places the furniture)")]
     private static void StartWork()
     {
@@ -185,10 +209,11 @@ public static class HutInteriorBuilder
             case "game": OpenGameScene(); break;
             case "setupplayer": SetUpPlayer(); break;
             case "fitbox": FitBox(a); break;
+            case "windows": WindowsFromAfar(); break;
             case "save": SaveInterior(Number(a, "hide", 35f), Text(a, "off", "")); break;
             default:
                 // MapAudit looks at the map and the presets, ScatterKit prepares things for Scatter.
-                if (!MapAudit.Run(command, a, Say) && !ScatterKit.Run(command, a, Say) && !PlantKit.Run(command, a, Say) && !TextureDiet.Run(command, a, Say))
+                if (!MapAudit.Run(command, a, Say) && !ScatterKit.Run(command, a, Say) && !PlantKit.Run(command, a, Say) && !TextureDiet.Run(command, a, Say) && !GroundKit.Run(command, a, Say) && !FlashlightSetup.Run(command, a, Say) && !PropKit.Run(command, a, Say) && !BearStage.Run(command, a, Say))
                     Say("! unknown command " + command);
                 break;
         }
@@ -1717,7 +1742,7 @@ public static class HutInteriorBuilder
         LODGroup lod = interior.GetComponent<LODGroup>();
         if (lod == null)
             lod = interior.gameObject.AddComponent<LODGroup>();
-        lod.SetLODs(new[] { new LOD(0.5f, interior.GetComponentsInChildren<Renderer>(false).Where(r => r.enabled && r.GetComponentInParent<Door>() == null).ToArray()) });
+        lod.SetLODs(new[] { new LOD(0.5f, interior.GetComponentsInChildren<Renderer>(false).Where(r => r.enabled && r.GetComponentInParent<Door>() == null && !SeenFromAfar(r)).ToArray()) });
         lod.RecalculateBounds();
         float share = Mathf.Clamp(lod.size / (2f * hideBeyond * Mathf.Tan(30f * Mathf.Deg2Rad)), 0.01f, 0.95f);
         lod.SetLODs(new[] { new LOD(share, lod.GetLODs()[0].renderers) });
@@ -1763,6 +1788,37 @@ public static class HutInteriorBuilder
 
         HideTwin();
         AssetDatabase.SaveAssets();
+    }
+
+    // The glass and the curtains behind it stay at any distance: without them the windows turned into holes 35 m away.
+    private static bool SeenFromAfar(Renderer r)
+    {
+        return r.name.StartsWith("Glass_") || r.name.StartsWith("Curtain_") || r.name.StartsWith("Rod_");
+    }
+
+    // windows - takes them out of the LOD Group of the saved furniture, nothing else changes.
+    private static void WindowsFromAfar()
+    {
+        GameObject root = PrefabUtility.LoadPrefabContents(InteriorPath);
+        try
+        {
+            LODGroup lod = root.GetComponent<LODGroup>();
+            LOD[] levels = lod.GetLODs();
+            int before = levels[0].renderers.Length;
+            levels[0].renderers = levels[0].renderers.Where(r => r != null && !SeenFromAfar(r)).ToArray();
+            lod.SetLODs(levels);
+            PrefabUtility.SaveAsPrefabAsset(root, InteriorPath, out bool ok);
+            Say("windows stay at any distance: " + ok + ", hidden far away " + before + " -> " + levels[0].renderers.Length + " parts");
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+        foreach (LODGroup lod in UnityEngine.Object.FindObjectsOfType<LODGroup>(true).Where(l => l.name == RootName))
+        {
+            Renderer[] parts = lod.GetLODs()[0].renderers;
+            Say("in the scene: " + parts.Length + " parts, windows among them " + parts.Count(r => r != null && SeenFromAfar(r)) + ", triangles of the windows " + lod.GetComponentsInChildren<Renderer>(false).Where(SeenFromAfar).Sum(r => Triangles(r.gameObject)));
+        }
     }
 
     // The hut prefab has the saved furniture inside; while new furniture is built

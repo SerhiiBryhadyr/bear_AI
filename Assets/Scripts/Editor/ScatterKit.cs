@@ -1094,6 +1094,25 @@ public static class ScatterKit
                     say("   " + c[2] + ": " + (grass.lastReport ?? "").Replace("\n", " / "));
                 }
             }
+            // nograss | x,z,r;x,z,r... - no grass of any kind in the cells of these circles (under and round the bushes of this plan)
+            if (c[0] == "nograss")
+                NoGrass(c[1].Split(';').Select(t => t.Split(',').Select(v => float.Parse(v, CultureInfo.InvariantCulture)).ToArray()).ToArray());
+            // Stands on its own foot: `place` measures the whole box with the crown, and a tree on a slope sinks by metres.
+            if (c[0] == "stand")
+            {
+                GameObject go = (GameObject)PrefabUtility.InstantiatePrefab(Model(c[2]), Folder(root.transform, c[1]));
+                Undo.RegisterCreatedObjectUndo(go, "Plant");
+                float[] at = c[3].Split(',').Select(t => float.Parse(t, CultureInfo.InvariantCulture)).ToArray();
+                Vector3 p = new Vector3(at[0], 0f, at[1]);
+                ScatterTerrain.SampleGround(p, out p.y, out Vector3 up);
+                float size = float.Parse(c[5], CultureInfo.InvariantCulture), lean = float.Parse(c[7], CultureInfo.InvariantCulture);
+                float slope = Mathf.Tan(Vector3.Angle(Vector3.up, up) * (1f - lean) * Mathf.Deg2Rad);
+                go.transform.localScale *= size;
+                p.y -= float.Parse(c[6], CultureInfo.InvariantCulture) + 0.35f * size * slope;      // the lower side of the foot touches the ground too
+                go.transform.SetPositionAndRotation(p, Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(Vector3.up, up), lean) * Quaternion.Euler(0f, float.Parse(c[4], CultureInfo.InvariantCulture), 0f) * go.transform.rotation);
+                PrefabUtility.RecordPrefabInstancePropertyModifications(go.transform);
+                Physics.SyncTransforms();
+            }
             if (c[0] == "place")
             {
                 GameObject go = (GameObject)PrefabUtility.InstantiatePrefab(Model(c[2]), Folder(root.transform, c[1]));
@@ -1164,6 +1183,43 @@ public static class ScatterKit
     }
 
     // ---------------------------------------------------------------
+    private static void NoGrass(float[][] circles)
+    {
+        int cells = 0;
+        foreach (Terrain t in Terrain.activeTerrains)
+        {
+            TerrainData d = t.terrainData;
+            Vector3 o = t.transform.position;
+            float step = d.size.x / d.detailWidth;
+            HashSet<Vector2Int> hit = new HashSet<Vector2Int>();
+            foreach (float[] c in circles)
+                for (int z = Mathf.FloorToInt((c[1] - c[2] - o.z) / step); z <= (c[1] + c[2] - o.z) / step; z++)
+                    for (int x = Mathf.FloorToInt((c[0] - c[2] - o.x) / step); x <= (c[0] + c[2] - o.x) / step; x++)
+                        if (x >= 0 && z >= 0 && x < d.detailWidth && z < d.detailHeight && Vector2.Distance(new Vector2(o.x + (x + 0.5f) * step, o.z + (z + 0.5f) * step), new Vector2(c[0], c[1])) <= c[2])
+                            hit.Add(new Vector2Int(x, z));
+            if (hit.Count == 0)
+                continue;
+            Undo.RegisterCompleteObjectUndo(d, "No grass");
+            int x0 = hit.Min(h => h.x), z0 = hit.Min(h => h.y), w = hit.Max(h => h.x) - x0 + 1, l = hit.Max(h => h.y) - z0 + 1;
+            for (int p = 0; p < d.detailPrototypes.Length; p++)
+            {
+                int[,] layer = d.GetDetailLayer(x0, z0, w, l, p);
+                bool changed = false;
+                foreach (Vector2Int h in hit)
+                    if (layer[h.y - z0, h.x - x0] != 0)
+                    {
+                        layer[h.y - z0, h.x - x0] = 0;
+                        changed = true;
+                    }
+                if (changed)
+                    d.SetDetailLayer(x0, z0, p, layer);
+            }
+            EditorUtility.SetDirty(d);
+            cells += hit.Count;
+        }
+        say("no grass in " + cells + " cells under the bushes");
+    }
+
     // Cover along a path, by the bear's own rules (BearStalkState.VisibleFromPlayer,
     // BearCoverFinder: the place 85% hidden, with 2.5 m around it 70%).
     //   kit_cover path=x,z;x,z | step=8 | near=15 | far=35

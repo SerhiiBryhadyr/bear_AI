@@ -35,6 +35,9 @@ using Object = UnityEngine.Object;
 //   prop_trees at=x,z r= [away=<list file>]          Paint Trees around a point; away - takes them out and writes them down
 //   prop_trees back=<list file>                      puts them back
 //   prop_reach from=x,z corner=x,z size= [r=0.4] [tall=1.9] [step=0.25]   where a person can walk to from a point -> Hut/map/reach.bin
+//   prop_far   asset=<Assets/...prefab> [to=<Assets/...prefab>] gone=0.0015 [shadow=0]   how small a thing gets on the screen before it is gone; to - in a copy, the old prefab stays
+//   prop_swap  under=/Root/Child from=<name> to=<Assets/...prefab>   other prefab in the same places, same turn and size (Undo)
+//   prop_fetch in=<Assets/...folder> name=       what lies in the folder of a download; its pictures and license.txt go to Hut/props/<name> (reads only)
 //   prop_photo name= at=x,y,z look=x,y,z [fov=] [w=] [h=]
 // =====================================================================
 public static class PropKit
@@ -67,6 +70,9 @@ public static class PropKit
             case "prop_trash": Trash(a); return true;
             case "prop_trees": Trees(a); return true;
             case "prop_reach": Reach(a); return true;
+            case "prop_far": Far(a); return true;
+            case "prop_swap": Swap(a); return true;
+            case "prop_fetch": Fetch(a); return true;
         }
         return false;
     }
@@ -133,6 +139,8 @@ public static class PropKit
     //   mesh <file> mat=
     //   box  x,y,z,sx,sy,sz [turn=y]      solid=<mesh file>     capsule x,y,z,radius,height
     //   gone <screen height>        when the last level is not drawn any more
+    //   fade <0..1>                 levels change smoothly: which part of a level the change takes
+    //   slot <name> x,y,z,width,height [turn=y]      an empty child: the place for a map or a text
     // ---------------------------------------------------------------
     private static void Make(Dictionary<string, string> a)
     {
@@ -143,6 +151,7 @@ public static class PropKit
         List<List<Renderer>> levels = new List<List<Renderer>>();
         List<string> report = new List<string>();
         float gone = 0.012f;
+        float fade = 0f;
         GameObject root = new GameObject(name);
         try
         {
@@ -160,10 +169,22 @@ public static class PropKit
                             Folder(f);
                         break;
                     case "tex": pictures[w[1]] = Picture(folder, w[1], k); break;
+                    case "slot":
+                    {
+                        // slot <name> x,y,z,width,height turn=     an empty child: later a map or a text of this size goes there
+                        float[] e = Numbers(w[2]);
+                        Transform slot = new GameObject(w[1]).transform;
+                        slot.SetParent(root.transform, false);
+                        slot.localPosition = new Vector3(e[0], e[1], e[2]);
+                        slot.localRotation = Quaternion.Euler(0f, k.ContainsKey("turn") ? Numbers(k["turn"])[0] : 0f, 0f);
+                        slot.localScale = new Vector3(e[3], e[4], 1f);
+                        break;
+                    }
                     case "mat": materials[w[1]] = Paint(folder, w[1], k, pictures); break;
                     case "use": materials[w[1]] = AssetDatabase.LoadAssetAtPath<Material>(k["path"]); break;
                     case "lod": heights.Add(Numbers(w[1])[0]); levels.Add(new List<Renderer>()); break;
                     case "gone": gone = Numbers(w[1])[0]; break;
+                    case "fade": fade = Numbers(w[1])[0]; break;
                     case "mesh":
                     {
                         GameObject part = new GameObject("LOD" + (levels.Count - 1) + "_" + k["mat"]);
@@ -199,7 +220,9 @@ public static class PropKit
             LODGroup group = root.AddComponent<LODGroup>();
             LOD[] lods = new LOD[levels.Count];
             for (int i = 0; i < lods.Length; i++)
-                lods[i] = new LOD(i + 1 < lods.Length ? heights[i + 1] : gone, levels[i].ToArray());
+                lods[i] = new LOD(i + 1 < lods.Length ? heights[i + 1] : gone, levels[i].ToArray()) { fadeTransitionWidth = fade };
+            if (fade > 0f)
+                group.fadeMode = LODFadeMode.CrossFade;         // one level melts into the next one
             group.SetLODs(lods);
             group.RecalculateBounds();
             string path = folder + "/" + name + ".prefab";
@@ -541,6 +564,76 @@ public static class PropKit
         finally
         {
             PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // Small things of a path. A pebble of 5 cm left the screen at 4 m already (1% of its height).
+    // ---------------------------------------------------------------
+    private static void Far(Dictionary<string, string> a)
+    {
+        string path = a["asset"];
+        if (a.TryGetValue("to", out string to))
+        {
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(to) == null && !AssetDatabase.CopyAsset(path, to))
+                throw new Exception("could not copy to " + to);
+            path = to;
+        }
+        GameObject root = PrefabUtility.LoadPrefabContents(path);
+        try
+        {
+            LODGroup group = root.GetComponentInChildren<LODGroup>(true);
+            if (group == null)
+                throw new Exception("no LODGroup in " + path);
+            LOD[] lods = group.GetLODs();
+            Renderer[] all = root.GetComponentsInChildren<Renderer>(true);
+            string was = string.Join("/", lods.Select(l => (l.screenRelativeTransitionHeight * 100f).ToString("0.###", CultureInfo.InvariantCulture))) + "%, shadows " + string.Join("/", all.Select(r => r.shadowCastingMode.ToString()).Distinct());
+            lods[lods.Length - 1].screenRelativeTransitionHeight = Numbers(a["gone"])[0];
+            group.SetLODs(lods);
+            if (a.TryGetValue("shadow", out string shadow))
+                foreach (Renderer r in all)
+                    r.shadowCastingMode = shadow == "0" ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+            PrefabUtility.SaveAsPrefabAsset(root, path);
+            say(path + ": was " + was + " -> gone at " + a["gone"] + ", shadows " + string.Join("/", all.Select(r => r.shadowCastingMode.ToString()).Distinct()) + ", LODGroup size " + N(group.size));
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+    }
+
+    private static void Swap(Dictionary<string, string> a)
+    {
+        GameObject asset = AssetDatabase.LoadAssetAtPath<GameObject>(a["to"]);
+        if (asset == null)
+            throw new Exception("no prefab " + a["to"]);
+        Transform parent = Find(a["under"]).transform;
+        Transform[] old = parent.Cast<Transform>().Where(t => t.name == a["from"]).ToArray();
+        foreach (Transform t in old)
+        {
+            GameObject go = (GameObject)PrefabUtility.InstantiatePrefab(asset, parent);
+            Undo.RegisterCreatedObjectUndo(go, "Swap");
+            go.transform.SetPositionAndRotation(t.position, t.rotation);
+            go.transform.localScale = t.localScale;
+            go.transform.SetSiblingIndex(t.GetSiblingIndex());
+            PrefabUtility.RecordPrefabInstancePropertyModifications(go.transform);
+            Undo.DestroyObjectImmediate(t.gameObject);
+        }
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(parent.gameObject.scene);
+        say("swapped " + old.Length + " " + a["from"] + " -> " + asset.name + " under " + a["under"]);
+    }
+
+    private static void Fetch(Dictionary<string, string> a)
+    {
+        string to = Path.Combine(Props, a["name"]);
+        Directory.CreateDirectory(to);
+        foreach (string f in Directory.GetFiles(a["in"], "*", SearchOption.AllDirectories).Where(f => !f.EndsWith(".meta")).OrderBy(f => f))
+        {
+            string ext = Path.GetExtension(f).ToLowerInvariant();
+            bool take = new[] { ".png", ".jpg", ".jpeg", ".tga", ".txt", ".gltf" }.Contains(ext);
+            if (take)
+                File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
+            say("   " + f.Substring(a["in"].Length + 1) + " | " + new FileInfo(f).Length / 1024 + " KB" + (take ? " | copied" : ""));
         }
     }
 

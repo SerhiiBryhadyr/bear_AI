@@ -1,0 +1,181 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!243 &-4715465170667921937
+AudioMixerGroupController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Forest
+  m_AudioMixer: {fileID: 24100000}
+  m_GroupID: 977be9397a8f84dc7abf9e98c546a918
+  m_Children: []
+  m_Volume: 27cf7d79fd8ab41dcb7da535607d47c7
+  m_Pitch: abf96e4de1d644cb8a8f1fe5b88f9a23
+  m_Send: 00000000000000000000000000000000
+  m_Effects:
+  - {fileID: -3180499407826016511}
+  - {fileID: 8460335707944129547}
+  m_UserColorIndex: 0
+  m_Mute: 0
+  m_Solo: 0
+  m_BypassEffects: 0
+--- !u!244 &-4126840579169919077
+AudioMixerEffectController:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: ccb1f3cadc3e746fcaf09c09b2143de6
+  m_EffectName: Attenuation
+  m_MixLevel: 50bada2696f054da494213bd983698c5
+  m_Parameters: []
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!244 &-3180499407826016511
+AudioMixerEffectController:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: c4c20b59441194ced9e85ec4c1f76c7a
+  m_EffectName: Attenuation
+  m_MixLevel: 76863397b5c2e402995db81ea2bc38dc
+  m_Parameters: []
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!241 &24100000
+AudioMixerController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: HutSound
+  m_OutputGroup: {fileID: 0}
+  m_MasterGroup: {fileID: 24300002}
+  m_Snapshots:
+  - {fileID: 24500006}
+  m_StartSnapshot: {fileID: 24500006}
+  m_SuspendThreshold: -80
+  m_EnableSuspend: 1
+  m_UpdateMode: 0
+  m_ExposedParameters:
+  - guid: 5c25d1b7cc9194bc5a9a294024482a0b
+    name: BearVolume
+  - guid: 0cd2e552626764c7291bf1d759a16117
+    name: BearCutoff
+  - guid: 27cf7d79fd8ab41dcb7da535607d47c7
+    name: ForestVolume
+  - guid: 8f7088c55138b4d8691548a051d0fd42
+    name: ForestCutoff
+  m_AudioMixerGroupViews: []
+  m_CurrentViewIndex: 0
+  m_TargetSnapshot: {fileID: 24500006}
+--- !u!243 &24300002
+AudioMixerGroupController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Master
+  m_AudioMixer: {fileID: 24100000}
+  m_GroupID: 34a45c8b7d02a44849f59423395ba1dc
+  m_Children:
+  - {fileID: -4715465170667921937}
+  - {fileID: 7445408327032125526}
+  m_Volume: 40b92e6c65417493683d9371f927244b
+  m_Pitch: 65f36dae06d774bed869a1a7206d950a
+  m_Send: 00000000000000000000000000000000
+  m_Effects:
+  - {fileID: 24400004}
+  m_UserColorIndex: 0
+  m_Mute: 0
+  m_Solo: 0
+  m_BypassEffects: 0
+--- !u!244 &24400004
+AudioMixerEffectController:
+  m_ObjectHideFlags: 3
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: b17cc99e01da642308fab5cc9aea2b88
+  m_EffectName: Attenuation
+  m_MixLevel: a1993da9673494337b33a717114c1697
+  m_Parameters: []
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!245 &24500006
+AudioMixerSnapshotController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Snapshot
+  m_AudioMixer: {fileID: 24100000}
+  m_SnapshotID: 69ddc8d06146b4a0aa473bfcae95b976
+  m_FloatValues:
+    0cd2e552626764c7291bf1d759a16117: 22000
+    8f7088c55138b4d8691548a051d0fd42: 22000
+  m_TransitionOverrides: {}
+--- !u!244 &2147167700424526235
+AudioMixerEffectController:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: 1c671de5287a049b69f35da9c41db86a
+  m_EffectName: Lowpass
+  m_MixLevel: bc4a02b1a7afa4149ac49823a937961e
+  m_Parameters:
+  - m_ParameterName: Cutoff freq
+    m_GUID: 0cd2e552626764c7291bf1d759a16117
+  - m_ParameterName: Resonance
+    m_GUID: e11ae270ebbe34e2b85fed46115c9ff5
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0
+--- !u!243 &7445408327032125526
+AudioMixerGroupController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: Bear
+  m_AudioMixer: {fileID: 24100000}
+  m_GroupID: 5d9a0ff2cedbd442d88c379001171a28
+  m_Children: []
+  m_Volume: 5c25d1b7cc9194bc5a9a294024482a0b
+  m_Pitch: 416f31f0d0940461c9bac0b4a8b49e44
+  m_Send: 00000000000000000000000000000000
+  m_Effects:
+  - {fileID: -4126840579169919077}
+  - {fileID: 2147167700424526235}
+  m_UserColorIndex: 0
+  m_Mute: 0
+  m_Solo: 0
+  m_BypassEffects: 0
+--- !u!244 &8460335707944129547
+AudioMixerEffectController:
+  m_ObjectHideFlags: 1
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_Name: 
+  m_EffectID: 3160ce91cf2bf4543837ac91bd128f68
+  m_EffectName: Lowpass
+  m_MixLevel: 98e8119695dd742ff9196b51bd3de6cd
+  m_Parameters:
+  - m_ParameterName: Cutoff freq
+    m_GUID: 8f7088c55138b4d8691548a051d0fd42
+  - m_ParameterName: Resonance
+    m_GUID: df5fb35c3f68e437ea47c4fa55f614a2
+  m_SendTarget: {fileID: 0}
+  m_EnableWetMix: 0
+  m_Bypass: 0

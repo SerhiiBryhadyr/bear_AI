@@ -174,6 +174,16 @@ public class ForestAmbience : MonoBehaviour
         SoundJournal.Played(source.clip, "forest", source.pitch);
     }
 
+    // HutSound (31.12) sends these sources through its mixer near the hut. Reads only.
+    public void AddSourcesTo(List<AudioSource> list)
+    {
+        if (bedA != null)
+            list.Add(bedA);
+        if (bedB != null)
+            list.Add(bedB);
+        list.AddRange(shotSources);
+    }
+
     private AudioSource FreeShotSource()
     {
         foreach (AudioSource s in shotSources)

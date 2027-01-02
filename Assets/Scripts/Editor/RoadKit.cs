@@ -23,14 +23,16 @@ using Object = UnityEngine.Object;
 //   road_heights  at=x,z size=m    the real cells of the height map as numbers (reads only)
 //   road_try      file=try.txt     pieces of the road in the open scene: object Road_Try, assets in HumanMakes/Road_Try
 //   road_try_off                   the scene and the heights as they were before road_try
+//   road_walk     way=x,z;x,z;...  a body with the sizes of the player walks there (4 m/s): where it stuck, how it shook (changes nothing)
 //
 // Lines of try.txt: piece | name | mesh= control= side= metres= corner=x,z layers=a;b;c;d
 //                   hide  | x,z | r      plants of plot 14_Road_3_2 (made by Claude) are switched off, not deleted
 //                   dig   | file.bin     cells of the height map: index x, index z, new height
+//                   water | name | x,y,z | long,wide | yaw     a puddle: a flat sheet, the ground around it makes its shore
 // Lines of lab.txt (numbers are made outside Unity, x and z are metres of the lab):
 //   terrain | x,z | size=125 high=400 res=33 heights=A.bin paint=256 weights=Aw.bin layers=a;b;c
 //   road    | x,z | mesh=D.bin control=Dc.bin side=256 metres=64 layers=a;b;c;d    the mesh wears the shader of the terrain
-//   stand   | prefab under Assets/BaseFolder | x,y,z | yaw | scale | lean x,z
+//   stand   | prefab under Assets/BaseFolder | x,y,z | yaw | scale | lean x,z [| soft]      soft - its colliders are off
 // =====================================================================
 public static class RoadKit
 {
@@ -51,6 +53,7 @@ public static class RoadKit
             case "road_heights": Heights(a); return true;
             case "road_try": Try(a); return true;
             case "road_try_off": TryOff(); return true;
+            case "road_walk": Walk(a); return true;
         }
         return false;
     }
@@ -269,6 +272,9 @@ public static class RoadKit
         go.transform.localPosition = new Vector3(p[0], p[1], p[2]);
         go.transform.localRotation = Quaternion.Euler(lean[0], 0f, lean[1]) * Quaternion.Euler(0f, F(w[3]), 0f);
         go.transform.localScale = prefab.transform.localScale * F(w[4]);
+        if (w.Length > 6 && w[6] == "soft")                 // a small stone on the floor: the player must not stumble over it
+            foreach (Collider c in go.GetComponentsInChildren<Collider>())
+                c.enabled = false;
     }
 
     // ---------------------------------------------------------------
@@ -370,6 +376,8 @@ public static class RoadKit
                 Stand(folder, w.Skip(1).ToArray());
                 planted++;
             }
+            else if (w[0] == "water")
+                Puddle(root.transform, w);
             else if (w[0] == "piece")
             {
                 Dictionary<string, string> k = Pairs(w[2]);
@@ -397,6 +405,118 @@ public static class RoadKit
         AssetDatabase.SaveAssets();
         EditorSceneManager.MarkSceneDirty(root.scene);
         say("plants switched off: " + hidden + ", planted " + planted);
+    }
+
+    // Still dark water. No collider and no shadow: the player walks on the ground under it.
+    private static void Puddle(Transform root, string[] w)
+    {
+        string path = TryFolder + "/Puddle.asset", paint = TryFolder + "/Puddle.mat";
+        Mesh sheet = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        if (sheet == null)
+        {
+            const int Sides = 24;
+            Vector3[] v = new Vector3[Sides + 1], n = new Vector3[Sides + 1];
+            int[] t = new int[Sides * 3];
+            n[Sides] = Vector3.up;
+            for (int i = 0; i < Sides; i++)
+            {
+                float a = i * Mathf.PI * 2f / Sides;
+                v[i] = new Vector3(Mathf.Sin(a), 0f, Mathf.Cos(a)) * 0.5f;
+                n[i] = Vector3.up;
+                t[i * 3] = Sides;
+                t[i * 3 + 1] = i;
+                t[i * 3 + 2] = (i + 1) % Sides;
+            }
+            sheet = new Mesh { vertices = v, normals = n, uv = v.Select(p => new Vector2(p.x, p.z)).ToArray(), triangles = t };
+            sheet.RecalculateBounds();
+            AssetDatabase.CreateAsset(sheet, path);
+        }
+        Material water = AssetDatabase.LoadAssetAtPath<Material>(paint);
+        if (water == null)
+        {
+            water = new Material(Shader.Find("Universal Render Pipeline/Lit"));
+            water.SetFloat("_Surface", 1f);
+            water.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            water.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            water.SetFloat("_ZWrite", 0f);
+            water.SetOverrideTag("RenderType", "Transparent");
+            water.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            water.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            water.SetFloat("_Metallic", 0f);
+            AssetDatabase.CreateAsset(water, paint);
+        }
+        // Muddy water: the bottom is seen through it, or at night it looks like a black hole.
+        water.SetColor("_BaseColor", new Color(0.115f, 0.100f, 0.078f, 0.52f));
+        water.SetFloat("_Smoothness", 0.90f);
+        Transform folder = root.Find("Water");
+        if (folder == null)
+        {
+            folder = new GameObject("Water").transform;
+            folder.SetParent(root, false);
+        }
+        float[] at = Numbers(w[2]), size = Numbers(w[3]);
+        GameObject go = new GameObject(w[1]);
+        go.transform.SetParent(folder, false);
+        go.transform.position = new Vector3(at[0], at[1], at[2]);
+        go.transform.rotation = Quaternion.Euler(0f, F(w[4]), 0f);
+        go.transform.localScale = new Vector3(size[1], 1f, size[0]);
+        go.AddComponent<MeshFilter>().sharedMesh = sheet;
+        MeshRenderer r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = water;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+    }
+
+    private static void Walk(Dictionary<string, string> a)
+    {
+        const float Dt = 0.02f, Speed = 4f;
+        CharacterController his = Object.FindObjectOfType<PlayerController>().GetComponent<CharacterController>();
+        float[][] way = a["way"].Split(';').Select(Numbers).ToArray();
+        GameObject man = new GameObject("_Walker") { hideFlags = HideFlags.HideAndDontSave };
+        bool sync = Physics.autoSyncTransforms;
+        Physics.autoSyncTransforms = true;
+        try
+        {
+            float top = Physics.RaycastAll(new Vector3(way[0][0], 600f, way[0][1]), Vector3.down, 900f, ~0, QueryTriggerInteraction.Ignore).Where(h => h.collider is TerrainCollider || h.collider.transform.parent != null && h.collider.transform.parent.name == TryName).Max(h => h.point.y);
+            man.transform.position = new Vector3(way[0][0], top + his.height * 0.5f + 0.15f, way[0][1]);
+            CharacterController body = man.AddComponent<CharacterController>();
+            body.height = his.height;
+            body.radius = his.radius;
+            body.center = his.center;
+            body.skinWidth = his.skinWidth;
+            body.stepOffset = his.stepOffset;
+            body.slopeLimit = his.slopeLimit;
+            say("walker: height " + his.height + ", radius " + his.radius + ", slope " + his.slopeLimit + ", step " + his.stepOffset);
+            Physics.IgnoreCollision(body, his);
+            for (int i = 0; i < 25; i++)
+                body.Move(Vector3.down * 0.05f);
+            for (int i = 1; i < way.Length; i++)
+            {
+                Vector3 goal = new Vector3(way[i][0], 0f, way[i][1]), start = man.transform.position;
+                float length = new Vector2(goal.x - start.x, goal.z - start.z).magnitude, time = 0f, jump = 0f, before = 0f;
+                List<float> steps = new List<float>();
+                while (time < length / Speed * 2f + 1f)
+                {
+                    Vector3 here = man.transform.position, to = new Vector3(goal.x - here.x, 0f, goal.z - here.z);
+                    if (to.magnitude < 0.12f)
+                        break;
+                    body.Move(to.normalized * Speed * Dt + Vector3.down * 0.06f);
+                    float rise = man.transform.position.y - here.y;
+                    if (steps.Count > 0)
+                        jump = Mathf.Max(jump, Mathf.Abs(rise - before));
+                    steps.Add(Mathf.Abs(rise - before));
+                    before = rise;
+                    time += Dt;
+                }
+                Vector3 end = man.transform.position;
+                float left = new Vector2(goal.x - end.x, goal.z - end.z).magnitude;
+                say((left < 0.15f ? "ok    " : "STUCK ") + i + ": " + length.ToString("F1", CultureInfo.InvariantCulture) + " m in " + time.ToString("F1", CultureInfo.InvariantCulture) + " s, height " + start.y.ToString("F2", CultureInfo.InvariantCulture) + " -> " + end.y.ToString("F2", CultureInfo.InvariantCulture) + ", shake mean " + (steps.Count > 0 ? steps.Average() * 100f : 0f).ToString("F2", CultureInfo.InvariantCulture) + " cm, most " + (jump * 100f).ToString("F1", CultureInfo.InvariantCulture) + " cm" + (left < 0.15f ? "" : ", stands at " + end.x.ToString("F1", CultureInfo.InvariantCulture) + "," + end.z.ToString("F1", CultureInfo.InvariantCulture) + ", " + left.ToString("F1", CultureInfo.InvariantCulture) + " m left"));
+            }
+        }
+        finally
+        {
+            Object.DestroyImmediate(man);
+            Physics.autoSyncTransforms = sync;
+        }
     }
 
     private static void TryOff()

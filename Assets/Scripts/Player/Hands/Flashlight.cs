@@ -38,6 +38,11 @@ public class Flashlight : HandItem
     [Header("Shadows (cost FPS)")]
     public bool castShadows = true;
 
+    [Header("The new beam (1.01): bright middle, faint edge")]
+    [Tooltip("Off - the old beam with spots, about 6 ms dearer. May be changed in Play. Its numbers are in Soft Beam; Brightness, Nearest and Furthest here are for the old one.")]
+    public bool useSoftBeam = true;
+    public SoftBeam softBeam;
+
     public bool IsLit { get; private set; }
 
     private Transform eyes;
@@ -74,6 +79,8 @@ public class Flashlight : HandItem
         bushes = LayerMask.GetMask("Foliage");
         beam.enabled = on;
         beam.shadows = castShadows ? LightShadows.Hard : LightShadows.None;
+        if (softBeam != null)
+            softBeam.Switch(on && useSoftBeam, castShadows);
         if (bulb != null)
             bulb.sharedMaterial = on ? bulbOn : bulbOff;
         if (on)
@@ -91,6 +98,17 @@ public class Flashlight : HandItem
         Quaternion look = Quaternion.LookRotation(eyes.position + eyes.forward * aimDistance - beam.transform.position, eyes.up);
         aim = dt < 0f || followTime <= 0f ? look : Quaternion.Slerp(aim, look, 1f - Mathf.Exp(-dt / followTime));
         beam.transform.rotation = aim;
+
+        if (softBeam != null)
+        {
+            if (softBeam.IsOn != useSoftBeam)           // the box was changed in Play
+                softBeam.Switch(useSoftBeam, castShadows);
+            if (useSoftBeam)
+            {
+                softBeam.Shine(eyes, dt);
+                return;
+            }
+        }
 
         float free = FreeWay();
         distance = dt < 0f ? free : Mathf.Lerp(distance, free, 1f - Mathf.Exp(-dt / Mathf.Max(0.01f, adaptTime)));

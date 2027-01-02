@@ -38,6 +38,11 @@ using Object = UnityEngine.Object;
 //   prop_far   asset=<Assets/...prefab> [to=<Assets/...prefab>] gone=0.0015 [shadow=0]   how small a thing gets on the screen before it is gone; to - in a copy, the old prefab stays
 //   prop_swap  under=/Root/Child from=<name> to=<Assets/...prefab>   other prefab in the same places, same turn and size (Undo)
 //   prop_fetch in=<Assets/...folder> name=       what lies in the folder of a download; its pictures and license.txt go to Hut/props/<name> (reads only)
+//   prop_gpu   at=x,z r=8                            materials around a point: shader, GPU instancing, how many objects wear them, will the SRP Batcher take them (reads only)
+//   prop_gpu   mats=<Assets/...mat>;... instancing=0|1     GPU instancing of these materials on or off
+//   prop_lit   mats=<Assets/...mat>;... [look=1]     a plant with the SpeedTree shader gets URP Lit in the same material file (the old file goes to Hut/backup/mats); look=1 - only its numbers
+//   prop_lit   mats=<Assets/...mat>;... back=1       the old file comes back
+//   prop_cube  to=<Assets/...asset> at=x,y,z [size=128] [hide=/Path;/Path]   a cube picture of the place for water (the light of the open scene)
 //   prop_photo name= at=x,y,z look=x,y,z [fov=] [w=] [h=]
 // =====================================================================
 public static class PropKit
@@ -73,6 +78,12 @@ public static class PropKit
             case "prop_far": Far(a); return true;
             case "prop_swap": Swap(a); return true;
             case "prop_fetch": Fetch(a); return true;
+            case "prop_gpu": Gpu(a); return true;
+            case "prop_lit": ToLit(a); return true;
+            case "prop_solid": Solid(a); return true;
+            case "prop_size": Size(a); return true;
+            case "prop_cube": Cube(a); return true;
+            case "scene_save": SaveScene(); return true;
         }
         return false;
     }
@@ -133,8 +144,9 @@ public static class PropKit
     // Lines of a .prop file (arguments are key=value, pictures and meshes lie in Hut/props):
     //   folder <Assets/...>
     //   tex  <file> size= kind=colour|normal|mask [flip=1] [cut=1]     flip - a DirectX normal map
-    //   mat  <name> base= [normal=] [mask=] [bump=] [tint=r,g,b[,a]] [smooth=] [metal=] [clip=] [two=1] [glass=1]
+    //   mat  <name> base= [normal=] [mask=] [bump=] [tint=r,g,b[,a]] [smooth=] [metal=] [clip=] [two=1] [glass=1] [matte=1]
     //   use  <name> path=<Assets/...mat>       a material that is there already
+    //   shade <name> shader=<Shader/Name> _Prop=<number | r,g,b | tex file>...      a material with another shader (the name of the shader without spaces: _ for a space)
     //   lod  <screen height>        the meshes after it belong to this level
     //   mesh <file> mat=
     //   box  x,y,z,sx,sy,sz [turn=y]      solid=<mesh file>     capsule x,y,z,radius,height
@@ -181,6 +193,7 @@ public static class PropKit
                         break;
                     }
                     case "mat": materials[w[1]] = Paint(folder, w[1], k, pictures); break;
+                    case "shade": materials[w[1]] = Shade(folder, w[1], k, pictures); break;
                     case "use": materials[w[1]] = AssetDatabase.LoadAssetAtPath<Material>(k["path"]); break;
                     case "lod": heights.Add(Numbers(w[1])[0]); levels.Add(new List<Renderer>()); break;
                     case "gone": gone = Numbers(w[1])[0]; break;
@@ -316,7 +329,96 @@ public static class PropKit
             m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
             m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
         }
+        if (k.ContainsKey("matte"))             // no glint at all: letters that a flashlight must not wash out
+        {
+            m.SetFloat("_SpecularHighlights", 0f);
+            m.EnableKeyword("_SPECULARHIGHLIGHTS_OFF");
+            m.SetFloat("_EnvironmentReflections", 0f);
+            m.EnableKeyword("_ENVIRONMENTREFLECTIONS_OFF");
+        }
         m.enableInstancing = true;
+        if (made)
+            AssetDatabase.CreateAsset(m, path);
+        else
+            EditorUtility.SetDirty(m);
+        return m;
+    }
+
+    // What stands around a point, as the open scene is lit now: a small pool has no mirror of its own, its water takes this picture.
+    private static void Cube(Dictionary<string, string> a)
+    {
+        float[] at = Numbers(a["at"]);
+        int size = a.ContainsKey("size") ? int.Parse(a["size"]) : 128;
+        GameObject go = new GameObject("Cube") { hideFlags = HideFlags.HideAndDontSave };
+        List<Renderer> off = new List<Renderer>();
+        try
+        {
+            if (a.ContainsKey("hide"))
+                foreach (string path in a["hide"].Split(';'))
+                    off.AddRange(Find(path).GetComponentsInChildren<Renderer>().Where(r => r.enabled));
+            foreach (Renderer r in off)
+                r.enabled = false;
+            Camera eye = go.AddComponent<Camera>();
+            go.transform.position = new Vector3(at[0], at[1], at[2]);
+            eye.nearClipPlane = 0.2f;
+            eye.farClipPlane = 230f;
+            eye.allowHDR = true;
+            Cubemap cube = new Cubemap(size, TextureFormat.RGBAHalf, true);
+            bool done = eye.RenderToCubemap(cube);
+            cube.SmoothEdges();
+            cube.Apply(true);
+            Color mean = Color.black, most = Color.black;
+            foreach (CubemapFace f in new[] { CubemapFace.PositiveX, CubemapFace.PositiveY, CubemapFace.PositiveZ, CubemapFace.NegativeX, CubemapFace.NegativeZ })
+                foreach (Color c in cube.GetPixels(f))
+                {
+                    mean += c / (5f * size * size);
+                    most = new Color(Mathf.Max(most.r, c.r), Mathf.Max(most.g, c.g), Mathf.Max(most.b, c.b));
+                }
+            Cubemap old = AssetDatabase.LoadAssetAtPath<Cubemap>(a["to"]);
+            if (old == null)
+                AssetDatabase.CreateAsset(cube, a["to"]);
+            else
+            {
+                EditorUtility.CopySerialized(cube, old);
+                AssetDatabase.SaveAssets();
+            }
+            say("cube " + a["to"] + " " + size + " px, drawn " + done + ", mean " + mean.ToString("F4") + ", brightest " + most.ToString("F3"));
+        }
+        finally
+        {
+            foreach (Renderer r in off)
+                r.enabled = true;
+            Object.DestroyImmediate(go);
+        }
+    }
+
+    private static Material Shade(string folder, string name, Dictionary<string, string> k, Dictionary<string, Texture2D> pictures)
+    {
+        string path = folder + "/Materials/" + name + ".mat";
+        Shader shader = Shader.Find(k["shader"].Replace('_', ' '));
+        if (shader == null)
+            throw new Exception("no shader " + k["shader"]);
+        Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+        bool made = m == null;
+        if (made)
+            m = new Material(shader);
+        m.shader = shader;
+        foreach (KeyValuePair<string, string> p in k.Where(x => x.Key.StartsWith("_")))
+        {
+            if (!m.HasProperty(p.Key))
+                throw new Exception(k["shader"] + " has no " + p.Key);
+            if (pictures.ContainsKey(p.Value))
+                m.SetTexture(p.Key, pictures[p.Value]);
+            else if (p.Value.StartsWith("Assets/"))
+                m.SetTexture(p.Key, AssetDatabase.LoadAssetAtPath<Texture>(p.Value));
+            else if (p.Value.Contains(","))
+            {
+                float[] c = Numbers(p.Value);
+                m.SetColor(p.Key, new Color(c[0], c[1], c[2], c.Length > 3 ? c[3] : 1f));
+            }
+            else
+                m.SetFloat(p.Key, Numbers(p.Value)[0]);
+        }
         if (made)
             AssetDatabase.CreateAsset(m, path);
         else
@@ -767,6 +869,67 @@ public static class PropKit
         say(wrong == "" ? "moved to " + a["to"] : "NOT moved: " + wrong);
     }
 
+    // prop_solid name=/Path;/Path [box=1]   a thing of the scene gets colliders by its own shape (box=1 - one box round it); what has them already stays as it is
+    private static void Solid(Dictionary<string, string> a)
+    {
+        foreach (string name in a["name"].Split(';').Select(t => t.Trim()))
+        {
+            GameObject go = Find(name);
+            int made = 0, triangles = 0;
+            foreach (MeshFilter f in go.GetComponentsInChildren<MeshFilter>())
+            {
+                Renderer look = f.GetComponent<Renderer>();
+                if (f.sharedMesh == null || look == null || !look.enabled || f.GetComponent<Collider>() != null)
+                    continue;
+                if (a.ContainsKey("box"))
+                    Undo.AddComponent<BoxCollider>(f.gameObject);
+                else
+                    Undo.AddComponent<MeshCollider>(f.gameObject).sharedMesh = f.sharedMesh;
+                made++;
+                triangles += f.sharedMesh.triangles.Length / 3;
+            }
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(go.scene);
+            say(go.name + ": colliders added " + made + ", triangles " + triangles);
+        }
+    }
+
+    // prop_size name=/Path by=0.76   makes a thing of the scene smaller or bigger, its lowest point stays at the same height (back: the same with 1/by)
+    private static void Size(Dictionary<string, string> a)
+    {
+        GameObject go = Find(a["name"]);
+        float by = Numbers(a["by"])[0];
+        Bounds Box()
+        {
+            Renderer[] r = go.GetComponentsInChildren<Renderer>();
+            Bounds b = r[0].bounds;
+            foreach (Renderer x in r)
+                b.Encapsulate(x.bounds);
+            return b;
+        }
+        Bounds was = Box();
+        Undo.RecordObject(go.transform, "Size");
+        go.transform.localScale *= by;
+        Bounds now = Box();
+        go.transform.position += new Vector3(was.center.x - now.center.x, was.min.y - now.min.y, was.center.z - now.center.z);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(go.scene);
+        say(go.name + ": " + was.size.ToString("F2") + " -> " + Box().size.ToString("F2") + " m, scale " + go.transform.localScale.ToString("F4"));
+    }
+
+    // scene_save   saves the open scenes that have a file and says what came out
+    private static void SaveScene()
+    {
+        for (int i = 0; i < UnityEngine.SceneManagement.SceneManager.sceneCount; i++)
+        {
+            var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(i);
+            if (scene.path == "")
+                continue;
+            bool was = scene.isDirty, done = !was || UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
+            FileInfo file = new FileInfo(scene.path);
+            say("scene " + scene.name + ": unsaved changes before " + was + ", saved " + done + ", file " + file.LastWriteTime.ToString("HH:mm:ss") + ", " + file.Length / 1048576 + " MB");
+        }
+        AssetDatabase.SaveAssets();
+    }
+
     private static void Info(Dictionary<string, string> a)
     {
         GameObject go = Find(a["name"]);
@@ -927,6 +1090,105 @@ public static class PropKit
         }
         File.WriteAllBytes(Path.Combine(Exchange, "map", "reach.bin"), map);
         say("grid " + n + ", reached " + map.Count(x => x == 2) * step * step + " m2, closed " + map.Count(x => x == 1) * step * step + " m2");
+    }
+
+    // ---------------------------------------------------------------
+    // GPU instancing draws many same objects in one go, and the flashlight is given to the whole bundle
+    // at once: a flower in the beam may stay dark (1.01). The SRP Batcher gives the light to each object.
+    // ---------------------------------------------------------------
+    private static void Gpu(Dictionary<string, string> a)
+    {
+        if (a.TryGetValue("mats", out string list))
+        {
+            bool on = a["instancing"] == "1";
+            foreach (string path in list.Split(';').Select(p => p.Trim()))
+            {
+                Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null)
+                    throw new Exception("no material " + path);
+                say(path + ": instancing " + m.enableInstancing + " -> " + on);
+                m.enableInstancing = on;
+                EditorUtility.SetDirty(m);
+            }
+            AssetDatabase.SaveAssets();
+            return;
+        }
+        float[] at = Numbers(a["at"]);
+        float r = Numbers(a["r"])[0];
+        System.Reflection.MethodInfo code = typeof(ShaderUtil).GetMethod("GetSRPBatcherCompatibilityCode", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public);
+        IEnumerable<Renderer> near = Object.FindObjectsOfType<Renderer>().Where(q => new Vector2(q.bounds.center.x - at[0], q.bounds.center.z - at[1]).magnitude < r);
+        foreach (IGrouping<Material, Renderer> g in near.SelectMany(q => q.sharedMaterials.Where(m => m != null).Distinct().Select(m => new { m, q })).GroupBy(p => p.m, p => p.q).OrderBy(g => g.Key.shader.name))
+            say((g.Key.enableInstancing ? "INSTANCING " : "-          ") + g.Count() + " x " + g.Key.name + " | " + g.Key.shader.name + " | SRP Batcher code " + (code != null ? code.Invoke(null, new object[] { g.Key.shader, 0 }) : "?") + " (0 - takes it) | " + g.First().name + " | " + AssetDatabase.GetAssetPath(g.Key));
+        foreach (Light l in Object.FindObjectsOfType<Light>().Where(l => l.type != LightType.Directional && Vector2.Distance(new Vector2(l.transform.position.x, l.transform.position.z), new Vector2(at[0], at[1])) < l.range + r))
+            say("light " + l.name + ", range " + l.range);
+    }
+
+    // ---------------------------------------------------------------
+    // The SpeedTree shader is not for ordinary models: the SRP Batcher does not take it, so either each
+    // flower is drawn alone (slow) or in bundles with a wrong light (see Gpu). URP Lit has neither trouble.
+    // ---------------------------------------------------------------
+    private static void ToLit(Dictionary<string, string> a)
+    {
+        string keep = Path.Combine(Exchange, "backup", "mats");
+        Directory.CreateDirectory(keep);
+        foreach (string path in a["mats"].Split(';').Select(p => p.Trim()))
+        {
+            string copy = Path.Combine(keep, AssetDatabase.AssetPathToGUID(path) + "_" + Path.GetFileName(path));
+            if (a.ContainsKey("back"))
+            {
+                File.Copy(copy, path, true);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceUpdate);
+                say(path + ": the old one is back");
+                continue;
+            }
+            Material m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+                throw new Exception("no material " + path);
+            if (a.ContainsKey("look"))
+            {
+                say(path + " | " + m.shader.name + " | " + string.Join(" ", m.shaderKeywords));
+                for (int i = 0; i < m.shader.GetPropertyCount(); i++)
+                {
+                    string name = m.shader.GetPropertyName(i);
+                    switch (m.shader.GetPropertyType(i))
+                    {
+                        case UnityEngine.Rendering.ShaderPropertyType.Color: say("   " + name + " " + m.GetColor(name)); break;
+                        case UnityEngine.Rendering.ShaderPropertyType.Texture: say("   " + name + " " + (m.GetTexture(name) != null ? AssetDatabase.GetAssetPath(m.GetTexture(name)) : "-")); break;
+                        case UnityEngine.Rendering.ShaderPropertyType.Vector: break;
+                        default: say("   " + name + " " + m.GetFloat(name).ToString("0.###", CultureInfo.InvariantCulture)); break;
+                    }
+                }
+                continue;
+            }
+            if (!m.shader.name.Contains("SpeedTree"))
+                throw new Exception(path + " has the shader " + m.shader.name);
+            if (!File.Exists(copy))
+                File.Copy(path, copy);
+            m.parent = null;                                        // a variant would take its colour from the parent: white daisies became blue
+            // The look stays: one or two sides, relief and shine as the old shader had them.
+            Texture colour = m.GetTexture("_MainTex"), bumps = m.GetFloat("_NormalMapKwToggle") > 0.5f ? m.GetTexture("_BumpMap") : null;
+            Color tint = m.GetColor("_Color");
+            float side = m.GetFloat("_TwoSided"), shine = m.GetFloat("_Glossiness");
+            m.shader = Shader.Find("Universal Render Pipeline/Lit");
+            m.shaderKeywords = new string[0];
+            m.SetTexture("_BaseMap", colour);
+            m.SetColor("_BaseColor", new Color(tint.r, tint.g, tint.b, 1f));
+            m.SetTexture("_BumpMap", bumps);
+            if (bumps != null)
+                m.EnableKeyword("_NORMALMAP");
+            m.SetFloat("_Smoothness", shine);
+            m.SetFloat("_Metallic", 0f);
+            m.SetFloat("_Cull", side);
+            m.SetFloat("_AlphaClip", 1f);
+            m.SetFloat("_Cutoff", 0.333f);                          // the same edge of a leaf as in the SpeedTree shader
+            m.EnableKeyword("_ALPHATEST_ON");
+            m.SetOverrideTag("RenderType", "TransparentCutout");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+            say(path + ": URP Lit, tint " + tint + ", old file in Hut/backup/mats");
+        }
+        AssetDatabase.SaveAssets();
     }
 
     private static void Photo(Dictionary<string, string> a)

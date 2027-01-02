@@ -42,6 +42,8 @@ public static class FlashlightSetup
             case "flashlight_give": Give(); return true;
             case "flashlight_tune": Tune(a); return true;
             case "flashlight_photo": Photo(a); return true;
+            case "flashlight_soft": Soft(a); return true;
+            case "flashlight_walk": Walk(a); return true;
             case "flashlight_cost": TryAtlas(a, () => Cost(a)); return true;
         }
         return false;
@@ -331,6 +333,86 @@ public static class FlashlightSetup
             say("   changed in the scene by hand: " + m.propertyPath + " = " + m.value);
     }
 
+    // flashlight_soft [set=field:number,...] [limit=2]: the new beam (1.01.2027) in the prefab and two lights for an object in the URP asset.
+    private static void Soft(Dictionary<string, string> a)
+    {
+        GameObject root = PrefabUtility.LoadPrefabContents(PrefabPath);
+        try
+        {
+            Flashlight f = root.GetComponent<Flashlight>();
+            SoftBeam soft = root.GetComponent<SoftBeam>();
+            if (soft == null)
+                soft = root.AddComponent<SoftBeam>();
+            soft.wide = f.beam;
+            soft.ringMaterial = AssetDatabase.LoadAssetAtPath<Material>(Folder + "/Materials/Flashlight_Bulb_Off.mat");
+            f.softBeam = soft;
+            if (a.ContainsKey("set"))
+                foreach (string one in a["set"].Split(','))
+                    typeof(SoftBeam).GetField(one.Split(':')[0].Trim()).SetValue(soft, float.Parse(one.Split(':')[1], CultureInfo.InvariantCulture));
+            PrefabUtility.SaveAsPrefabAsset(root, PrefabPath);
+            say("beam children " + f.beam.transform.childCount + ", components " + string.Join(", ", f.beam.GetComponents<Component>().Select(c => c.GetType().Name)) + ", light layers " + f.beam.renderingLayerMask + ", mask " + f.beam.cullingMask);
+        }
+        finally
+        {
+            PrefabUtility.UnloadPrefabContents(root);
+        }
+        for (int i = 0; i < QualitySettings.names.Length; i++)
+        {
+            UniversalRenderPipelineAsset p = QualitySettings.GetRenderPipelineAssetAt(i) as UniversalRenderPipelineAsset;
+            say("quality " + QualitySettings.names[i] + (i == QualitySettings.GetQualityLevel() ? " (now)" : "") + ": " + (p == null ? "no asset of its own" : AssetDatabase.GetAssetPath(p) + ", lights for an object " + p.maxAdditionalLightsCount + ", " + p.additionalLightsRenderingMode));
+        }
+        UniversalRenderPipelineAsset now = GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset;
+        if (a.ContainsKey("limit"))
+        {
+            SerializedObject s = new SerializedObject(now);
+            s.FindProperty("m_AdditionalLightsPerObjectLimit").intValue = int.Parse(a["limit"]);
+            s.ApplyModifiedProperties();
+            AssetDatabase.SaveAssetIfDirty(now);
+            say("saved " + AssetDatabase.GetAssetPath(now) + ": lights for an object " + now.maxAdditionalLightsCount);
+        }
+        say("left over from the photos: " + Resources.FindObjectsOfTypeAll<Transform>().Count(t => t.name == "Beam_Ring" || t.name == "Beam_Middle" || t.name == "Mask" || t.name == "Ring" || t.name == "_FlashlightCamera"));
+        Flashlight his = Object.FindObjectsOfType<Flashlight>(true).FirstOrDefault();
+        say(his == null ? "! no flashlight in the scene" : "in the scene: " + his.name + ", soft " + (his.softBeam != null) + ", on " + his.useSoftBeam);
+        foreach (Light l in Object.FindObjectsOfType<Light>(true).Where(l => l.type != LightType.Directional))
+            say("   lamp " + string.Join("/", l.GetComponentsInParent<Transform>(true).Reverse().Select(t => t.name)) + ", " + l.type + ", active " + l.isActiveAndEnabled + ", range " + l.range + ", strength " + l.intensity + ", at " + l.transform.position.ToString("F0"));
+    }
+
+    // flashlight_walk at=x,1.83,z | way=x,z;x,z;... [speed=3]: he walks there with the light on. How much the strength of both lights jumps.
+    private static void Walk(Dictionary<string, string> a)
+    {
+        Vector2[] way = a["way"].Split(';').Select(t => new Vector2(float.Parse(t.Split(',')[0], CultureInfo.InvariantCulture), float.Parse(t.Split(',')[1], CultureInfo.InvariantCulture))).ToArray();
+        float speed = a.ContainsKey("speed") ? float.Parse(a["speed"], CultureInfo.InvariantCulture) : 3f;
+        const float dt = 1f / 30f;
+        System.Reflection.MethodInfo point = typeof(Flashlight).GetMethod("Point", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        WithCamera(a, (camera, f) =>
+        {
+            f.SetLight(true);
+            List<float[]> log = new List<float[]>();
+            System.Diagnostics.Stopwatch w = new System.Diagnostics.Stopwatch();
+            float yaw = float.NaN, t = 0f;
+            for (int i = 0; i + 1 < way.Length; i++)
+            {
+                float length = Vector2.Distance(way[i], way[i + 1]);
+                for (float d = 0f; d < length; d += speed * dt, t += dt)
+                {
+                    Vector2 p = Vector2.Lerp(way[i], way[i + 1], d / length), to = way[i + 1] - way[i];
+                    Vector3 at = new Vector3(p.x, 0f, p.y);
+                    ScatterTerrain.SampleGround(at, out float ground, out _);
+                    at.y = ground + 1.83f;
+                    float want = Mathf.Atan2(to.x, to.y) * Mathf.Rad2Deg;
+                    yaw = float.IsNaN(yaw) ? want : Mathf.MoveTowardsAngle(yaw, want, 120f * dt);
+                    camera.transform.SetPositionAndRotation(at, Quaternion.Euler(4f + 2f * Mathf.Sin(t * 1.3f), yaw + 8f * Mathf.Sin(t * 0.7f), 0f));      // he looks around a little
+                    w.Start();
+                    point.Invoke(f, new object[] { t == 0f ? -1f : dt });
+                    w.Stop();
+                    log.Add(new[] { t, p.x, p.y, f.beam.intensity, f.useSoftBeam ? f.softBeam.Middle.intensity : 0f, f.useSoftBeam ? f.softBeam.WideFor : 0f, f.useSoftBeam ? f.softBeam.MiddleFor : 0f });
+                }
+            }
+            File.WriteAllLines(Path.Combine(Exchange, "walk_" + a["name"] + ".csv"), log.Select(x => string.Join(";", x.Select(v => v.ToString("F2", CultureInfo.InvariantCulture)))));
+            say("walk " + a["name"] + ": " + log.Count + " frames, rays and numbers " + (w.Elapsed.TotalMilliseconds / log.Count).ToString("F3", CultureInfo.InvariantCulture) + " ms a frame");
+        });
+    }
+
     private static Vector3 Three(string text)
     {
         float[] q = text.Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray();
@@ -340,7 +422,7 @@ public static class FlashlightSetup
     // ---------------------------------------------------------------
     // What the player sees: a hidden camera like his, the flashlight in its place.
     // ---------------------------------------------------------------
-    private static void WithCamera(Dictionary<string, string> a, Action<Camera, Flashlight> work)
+    internal static void WithCamera(Dictionary<string, string> a, Action<Camera, Flashlight> work)
     {
         float[] at = a["at"].Split(',').Select(x => float.Parse(x, CultureInfo.InvariantCulture)).ToArray();
         Func<string, float, float> number = (k, no) => a.ContainsKey(k) ? float.Parse(a[k], CultureInfo.InvariantCulture) : no;
@@ -382,6 +464,10 @@ public static class FlashlightSetup
             f.furthest = number("far", f.furthest);
             f.beam.spotAngle = number("wide", f.beam.spotAngle);
             f.beam.innerSpotAngle = number("inner", f.beam.innerSpotAngle);
+            f.useSoftBeam = !a.ContainsKey("old") && !a.ContainsKey("nocookie") && !a.ContainsKey("cookie");      // old=1 - the beam with spots
+            if (a.ContainsKey("soft"))                              // soft=wideAngle:55,middleBrightness:3 - to try other numbers
+                foreach (string one in a["soft"].Split(','))
+                    typeof(SoftBeam).GetField(one.Split(':')[0].Trim()).SetValue(f.softBeam, float.Parse(one.Split(':')[1], CultureInfo.InvariantCulture));
             if (a.ContainsKey("nocookie"))
                 f.beam.cookie = null;
             if (a.ContainsKey("cookie"))                            // tex/<name>.png to try, the prefab stays as it is
@@ -394,6 +480,8 @@ public static class FlashlightSetup
         }
         finally
         {
+            if (held != null && held.GetComponent<SoftBeam>() != null)
+                held.GetComponent<SoftBeam>().Clear();
             if (held != null)
                 Object.DestroyImmediate(held);
             Object.DestroyImmediate(go);
